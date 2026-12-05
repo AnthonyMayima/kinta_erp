@@ -102,6 +102,19 @@ couleurs Excel.
 
 ## Caisse et trésorerie
 
+- L'écran de caisse est organisé comme dans les supermarchés : catalogue à gauche, ticket au
+  centre, paiement à droite (afficheur du total, billets rapides, pavé numérique).
+- Le champ de recherche reçoit directement les codes-barres d'une douchette : Entrée ajoute le
+  produit, `3*code` en ajoute 3. Touche Entrée sur un champ vide : encaisser.
+- Raccourcis : **F2** rechercher, **F3** espèces, **F4** Mobile Money, **F6** à crédit,
+  **F7** mettre le ticket en attente, **F8** reprendre un ticket, **F9** encaisser,
+  **↑ ↓** choisir une ligne, **+ / −** quantité, **Suppr** supprimer la ligne.
+- Pavé numérique : taper un nombre puis **× Qté** (quantité de la ligne sélectionnée) ou
+  **Reçu** (montant donné par le client). Le rendu monnaie, ou le montant manquant, s'affiche
+  aussitôt ; une vente en espèces avec un montant reçu insuffisant est refusée.
+- Les tickets en attente sont conservés sur le poste, pour l'utilisateur connecté.
+- Le bouton à gauche du titre de la page (ou la flèche en haut du menu) réduit le menu latéral
+  à une colonne d'icônes ; le choix est mémorisé. **Plein écran** en caisse réduit aussi le menu.
 - En caisse, sélectionner un client puis **À crédit** pour enregistrer une vente
   sans encaissement. Le solde dû augmente et le plafond client, s'il est positif,
   est contrôlé. Les règlements se font dans **Clients**.

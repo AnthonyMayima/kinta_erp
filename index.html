@@ -93,6 +93,7 @@
     <div class="sb-brand">
       <div class="sb-logo"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg></div>
       <div class="sb-name">Kinta</div>
+      <button class="sb-collapse" type="button" onclick="toggleSidebar()" title="Réduire le menu" aria-label="Réduire le menu"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
     </div>
   </div>
   <nav class="sb-nav">
@@ -180,7 +181,7 @@
 <div class="main">
   <div class="topbar">
     <div class="tb-left">
-      <button class="mobile-menu-btn" type="button" onclick="toggleMobileMenu()" aria-label="Ouvrir le menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <button class="mobile-menu-btn" type="button" onclick="toggleSidebar()" title="Afficher ou masquer le menu" aria-label="Afficher ou masquer le menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
       <div class="tb-pg" id="pg-title">Tableau de bord</div>
     </div>
     <div class="tb-right">
@@ -390,114 +391,145 @@
 
     <!-- ═══ CAISSE POS ═══ -->
     <div class="page" id="page-caisse">
-      <div class="alert-box ab-amber" id="cash-session-banner" style="margin-bottom:12px"><span><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span><span>Caisse fermée. Ouvrez une session pour encaisser.</span><button class="btn btn-green btn-sm" style="margin-left:auto" onclick="openCashSessionModal()">Ouvrir la caisse</button></div>
-      <div class="pos-layout">
-        <div class="pos-left">
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <div style="position:relative;flex:1;min-width:200px">
-              <svg style="position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;stroke:#94a3b8;fill:none;stroke-width:2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input style="width:100%;border:1px solid #e2e8f0;border-radius:8px;padding:9px 12px 9px 34px;font-size:13px;color:#0f172a;outline:none;font-family:'Inter',sans-serif" placeholder="Rechercher un produit (nom, code-barres)..." id="pos-q" oninput="filterPOS(this.value)"/>
-            </div>
-            <button class="btn btn-outline btn-sm" onclick="openM('m-scanner')"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> Scanner</button>
-            <button class="btn btn-outline btn-sm" onclick="let w=document.getElementById('pos-calc-wrap');w.style.display=w.style.display==='none'?'block':'none'"><svg class="ic" aria-hidden="true"><use href="#i-calc"/></svg> Calculatrice</button>
+      <div class="kp" id="kp">
+        <!-- Barre d'état de la caisse -->
+        <header class="kp-bar">
+          <div class="kp-bar-left">
+            <span class="kp-state closed" id="kp-state"><span class="kp-dot"></span><span id="kp-state-txt">Caisse fermée</span></span>
+            <span class="kp-meta">Caissier : <strong id="kp-cashier">—</strong></span>
+            <span class="kp-meta" id="kp-session-info">Aucune session ouverte</span>
           </div>
-          <div class="cat-tabs" id="pos-cats"></div>
-          <div class="pos-grid" id="pos-grid"></div>
-        </div>
-        <!-- CALCULATRICE POS (bas des produits) -->
-        <div id="pos-calc-wrap" style="display:none">
-          <div class="card card-sm" style="margin-top:10px">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-              <div style="font-size:13px;font-weight:600;color:var(--text)">Calculatrice</div>
-              <button onclick="document.getElementById('pos-calc-wrap').style.display='none'" style="background:none;border:none;cursor:pointer;font-size:18px;color:#94a3b8">×</button>
-            </div>
-            <div id="calc-screen" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;text-align:right;font-family:'Inter',sans-serif;margin-bottom:8px">
-              <div style="font-size:11px;color:#94a3b8;min-height:16px" id="calc-expr"></div>
-              <div style="font-size:22px;font-weight:700;color:#0f172a" id="calc-display">0</div>
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px">
-              <button class="calc-btn calc-fn" onclick="calcAct('C')">C</button>
-              <button class="calc-btn calc-fn" onclick="calcAct('±')">±</button>
-              <button class="calc-btn calc-fn" onclick="calcAct('%')">%</button>
-              <button class="calc-btn calc-op" onclick="calcAct('/')">÷</button>
-              <button class="calc-btn" onclick="calcAct('7')">7</button>
-              <button class="calc-btn" onclick="calcAct('8')">8</button>
-              <button class="calc-btn" onclick="calcAct('9')">9</button>
-              <button class="calc-btn calc-op" onclick="calcAct('*')">×</button>
-              <button class="calc-btn" onclick="calcAct('4')">4</button>
-              <button class="calc-btn" onclick="calcAct('5')">5</button>
-              <button class="calc-btn" onclick="calcAct('6')">6</button>
-              <button class="calc-btn calc-op" onclick="calcAct('-')">−</button>
-              <button class="calc-btn" onclick="calcAct('1')">1</button>
-              <button class="calc-btn" onclick="calcAct('2')">2</button>
-              <button class="calc-btn" onclick="calcAct('3')">3</button>
-              <button class="calc-btn calc-op" onclick="calcAct('+')">+</button>
-              <button class="calc-btn" onclick="calcAct('00')" style="grid-column:span 1">00</button>
-              <button class="calc-btn" onclick="calcAct('0')">0</button>
-              <button class="calc-btn" onclick="calcAct('.')">.</button>
-              <button class="calc-btn calc-eq" onclick="calcAct('=')">=</button>
-            </div>
+          <div class="kp-bar-right">
+            <span class="kp-clock" id="kp-clock">--:--</span>
+            <button class="kp-tool" type="button" title="Scanner un code-barres avec la caméra" onclick="openM('m-scanner')"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span>Scanner</span></button>
+            <button class="kp-tool" type="button" title="Calculatrice" onclick="togglePOSCalculator()"><svg class="ic" aria-hidden="true"><use href="#i-calc"/></svg><span>Calculatrice</span></button>
+            <button class="kp-tool" type="button" id="kp-fs-btn" title="Plein écran (menu réduit)" onclick="togglePOSFullscreen()"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg><span id="kp-fs-txt">Plein écran</span></button>
           </div>
-        </div>
-        <div class="pos-right">
-          <div class="pos-panel pos-cart-panel">
-            <div class="cart-hdr">
-              <div><div class="cart-eyebrow">COMMANDE EN COURS</div><div class="cart-title">Panier <span class="cart-badge" id="cart-cnt">0</span></div></div>
-              <button class="btn btn-danger btn-xs" onclick="clearCart()">Vider</button>
+        </header>
+
+        <div class="kp-body">
+          <!-- Catalogue -->
+          <section class="kp-catalog" aria-label="Catalogue produits">
+            <div class="kp-scan">
+              <svg class="kp-scan-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="pos-q" type="search" autocomplete="off" placeholder="Scanner un code-barres ou rechercher un produit…" oninput="filterPOS(this.value)" onkeydown="posSearchKey(event)" aria-label="Scanner ou rechercher un produit"/>
+              <kbd>F2</kbd>
             </div>
-            <div id="pos-cart"><div class="pos-cart-empty"><div class="pos-cart-empty-icon"><svg class="ic" aria-hidden="true"><use href="#i-cart"/></svg></div><strong>Le panier est vide</strong><span>Sélectionnez un produit pour commencer</span></div></div>
-            <div class="cart-totals">
-              <div class="ct-row"><span>Sous-total</span><span id="pos-sub">0&nbsp;FCFA</span></div>
-              <div class="ct-row" style="align-items:center">
-                <span>Remise</span>
-                <div style="display:flex;align-items:center;gap:5px">
-                  <input type="number" id="pos-remise-val" value="0" min="0" style="width:52px;border:1px solid #e2e8f0;border-radius:6px;padding:3px 6px;font-size:12px;text-align:right;outline:none" oninput="updPOS()"/>
-                  <select id="pos-remise-type" style="border:1px solid #e2e8f0;border-radius:6px;padding:3px 5px;font-size:11px;outline:none" onchange="updPOS()">
-                    <option value="pct">%</option>
-                    <option value="cfa">FCFA</option>
-                  </select>
-                  <span id="pos-remise-display" style="font-size:12px;color:#ef4444;min-width:50px;text-align:right">0&nbsp;FCFA</span>
-                </div>
+            <div class="kp-scan-hint">Entrée pour ajouter · <strong>3*code</strong> pour ajouter 3 articles d'un coup</div>
+            <div class="cat-tabs kp-cats" id="pos-cats"></div>
+            <div class="kp-grid" id="pos-grid"></div>
+            <!-- Calculatrice (masquée par défaut) -->
+            <div class="kp-calc" id="pos-calc-wrap" style="display:none">
+              <div class="kp-calc-head"><strong>Calculatrice</strong><button type="button" onclick="togglePOSCalculator()" aria-label="Fermer la calculatrice">×</button></div>
+              <div class="kp-calc-screen"><div id="calc-expr"></div><div id="calc-display">0</div></div>
+              <div class="kp-calc-keys">
+                <button class="calc-btn calc-fn" onclick="calcAct('C')">C</button><button class="calc-btn calc-fn" onclick="calcAct('±')">±</button><button class="calc-btn calc-fn" onclick="calcAct('%')">%</button><button class="calc-btn calc-op" onclick="calcAct('/')">÷</button>
+                <button class="calc-btn" onclick="calcAct('7')">7</button><button class="calc-btn" onclick="calcAct('8')">8</button><button class="calc-btn" onclick="calcAct('9')">9</button><button class="calc-btn calc-op" onclick="calcAct('*')">×</button>
+                <button class="calc-btn" onclick="calcAct('4')">4</button><button class="calc-btn" onclick="calcAct('5')">5</button><button class="calc-btn" onclick="calcAct('6')">6</button><button class="calc-btn calc-op" onclick="calcAct('-')">−</button>
+                <button class="calc-btn" onclick="calcAct('1')">1</button><button class="calc-btn" onclick="calcAct('2')">2</button><button class="calc-btn" onclick="calcAct('3')">3</button><button class="calc-btn calc-op" onclick="calcAct('+')">+</button>
+                <button class="calc-btn" onclick="calcAct('00')">00</button><button class="calc-btn" onclick="calcAct('0')">0</button><button class="calc-btn" onclick="calcAct('.')">.</button><button class="calc-btn calc-eq" onclick="calcAct('=')">=</button>
               </div>
-              <div class="ct-main"><span>TOTAL</span><span id="pos-tot">0&nbsp;FCFA</span></div>
             </div>
-          </div>
-          <div class="pos-panel pos-payment-panel">
-            <div class="pos-section-heading"><span class="pos-section-number">2</span><div><strong>Paiement</strong><span>Choisissez le mode d’encaissement</span></div></div>
-            <div class="pay-modes">
-              <button class="pay-mode-btn on" id="pay-esp" onclick="setPayMode('Espèces')"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Espèces</button>
-              <button class="pay-mode-btn" id="pay-credit" onclick="setPayMode('Crédit')">À crédit</button>
-              <button class="pay-mode-btn" id="pay-mm" onclick="setPayMode('Mobile Money')"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Mobile Money</button>
+          </section>
+
+          <!-- Ticket en cours -->
+          <section class="kp-ticket" aria-label="Ticket en cours">
+            <div class="kp-ticket-head">
+              <div>
+                <div class="kp-eyebrow">Ticket en cours</div>
+                <div class="kp-ticket-title">Articles <span class="kp-count" id="cart-cnt">0</span></div>
+              </div>
+              <div class="kp-ticket-actions">
+                <button class="kp-mini" type="button" onclick="holdCart()" title="Mettre le ticket en attente (F7)">Attente</button>
+                <button class="kp-mini" type="button" onclick="openHeldCarts()" title="Reprendre un ticket en attente (F8)">Reprendre <span class="kp-mini-badge" id="kp-held-cnt" hidden>0</span></button>
+                <button class="kp-mini danger" type="button" onclick="confirmClearCart()" title="Annuler le ticket">Vider</button>
+              </div>
+            </div>
+            <div class="kp-lines-head"><span>Désignation</span><span>Qté</span><span>Total</span></div>
+            <div class="kp-lines" id="pos-cart"></div>
+            <div class="kp-line-tools" id="kp-line-tools">
+              <button type="button" onclick="posLineQty(-1)" title="Diminuer la quantité (−)">−</button>
+              <button type="button" onclick="posLineQty(1)" title="Augmenter la quantité (+)">+</button>
+              <button type="button" class="danger" onclick="posRemoveLine()" title="Supprimer la ligne (Suppr)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg> Supprimer la ligne</button>
+            </div>
+            <div class="kp-summary">
+              <div class="kp-sum-row"><span>Sous-total</span><span id="pos-sub">0&nbsp;FCFA</span></div>
+              <div class="kp-sum-row">
+                <span class="kp-discount">Remise
+                  <input type="number" id="pos-remise-val" value="0" min="0" oninput="updPOS()" aria-label="Valeur de la remise"/>
+                  <select id="pos-remise-type" onchange="updPOS()" aria-label="Type de remise"><option value="pct">%</option><option value="cfa">FCFA</option></select>
+                </span>
+                <span id="pos-remise-display" class="kp-neg">0&nbsp;FCFA</span>
+              </div>
+            </div>
+            <div class="kp-lock" id="kp-lock">
+              <div class="kp-lock-ic"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></div>
+              <strong>Caisse fermée</strong>
+              <span>Comptez le fonds de caisse puis ouvrez une session pour commencer à encaisser.</span>
+              <button class="btn btn-green" type="button" onclick="openCashSessionModal()">Ouvrir la caisse</button>
+            </div>
+          </section>
+
+          <!-- Paiement -->
+          <section class="kp-pay" aria-label="Paiement">
+            <div class="kp-display">
+              <div class="kp-display-label">Total à payer</div>
+              <div class="kp-display-total" id="pos-tot">0&nbsp;FCFA</div>
+              <div class="kp-display-sub"><span id="kp-display-items">0 article</span><span id="kp-display-client">Client comptant</span></div>
+            </div>
+            <div class="kp-modes" role="group" aria-label="Mode de paiement">
+              <button class="kp-mode on" type="button" id="pay-esp" onclick="setPayMode('Espèces')"><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg><span>Espèces</span><kbd>F3</kbd></button>
+              <button class="kp-mode" type="button" id="pay-mm" onclick="setPayMode('Mobile Money')"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg><span>Mobile Money</span><kbd>F4</kbd></button>
+              <button class="kp-mode" type="button" id="pay-credit" onclick="setPayMode('Crédit')"><svg class="ic" aria-hidden="true"><use href="#i-card"/></svg><span>À crédit</span><kbd>F6</kbd></button>
             </div>
             <input type="hidden" id="pos-mode" value="Espèces"/>
-            <div style="margin-top:10px" id="monnaie-wrap" style="display:none">
-              <label style="font-size:12px;font-weight:500;color:#374151;display:block;margin-bottom:5px">Montant reçu (FCFA)</label>
-              <input style="width:100%;border:1px solid #d1d5db;border-radius:8px;padding:9px 12px;font-size:13px;font-family:'Inter',sans-serif;outline:none" type="number" id="pos-recu" placeholder="0" oninput="calcMonnaie()"/>
-              <div class="monnaie-box" id="monnaie-display">
-                <div class="monnaie-lbl">Rendu monnaie</div>
-                <div class="monnaie-val" id="monnaie-val">0&nbsp;FCFA</div>
+            <div class="kp-cash" id="monnaie-wrap">
+              <label class="kp-label" for="pos-recu">Montant reçu (FCFA)</label>
+              <input class="kp-recu" type="number" min="0" id="pos-recu" placeholder="0" inputmode="numeric" oninput="calcMonnaie()"/>
+              <div class="kp-notes">
+                <button type="button" onclick="addCash('exact')">Exact</button>
+                <button type="button" onclick="addCash(500)">+500</button>
+                <button type="button" onclick="addCash(1000)">+1 000</button>
+                <button type="button" onclick="addCash(2000)">+2 000</button>
+                <button type="button" onclick="addCash(5000)">+5 000</button>
+                <button type="button" onclick="addCash(10000)">+10 000</button>
+              </div>
+              <div class="kp-change" id="monnaie-display"><span id="monnaie-lbl">Rendu monnaie</span><strong id="monnaie-val">0&nbsp;FCFA</strong></div>
+            </div>
+            <div class="kp-keypad-wrap">
+              <div class="kp-entry"><span>Saisie</span><strong id="kp-entry">0</strong></div>
+              <div class="kp-keypad">
+                <button type="button" onclick="kpKey('7')">7</button><button type="button" onclick="kpKey('8')">8</button><button type="button" onclick="kpKey('9')">9</button><button type="button" class="fn" onclick="kpKey('back')" aria-label="Effacer le dernier chiffre">⌫</button>
+                <button type="button" onclick="kpKey('4')">4</button><button type="button" onclick="kpKey('5')">5</button><button type="button" onclick="kpKey('6')">6</button><button type="button" class="fn" onclick="kpKey('clear')">C</button>
+                <button type="button" onclick="kpKey('1')">1</button><button type="button" onclick="kpKey('2')">2</button><button type="button" onclick="kpKey('3')">3</button><button type="button" class="act" onclick="kpKey('qty')" title="Applique la saisie comme quantité de la ligne sélectionnée">× Qté</button>
+                <button type="button" onclick="kpKey('0')">0</button><button type="button" onclick="kpKey('00')">00</button><button type="button" onclick="kpKey('000')">000</button><button type="button" class="act" onclick="kpKey('cash')" title="Applique la saisie comme montant reçu">Reçu</button>
               </div>
             </div>
-            <div style="margin-top:10px">
-              <label style="font-size:12px;font-weight:500;color:#374151;display:block;margin-bottom:5px">Client (optionnel)</label>
-              <select style="width:100%;border:1px solid #d1d5db;border-radius:8px;padding:8px 12px;font-size:13px;font-family:'Inter',sans-serif;outline:none" id="pos-cli"><option value="">— Client comptant —</option></select>
+            <div class="kp-client">
+              <label class="kp-label" for="pos-cli">Client</label>
+              <select id="pos-cli" onchange="updPOS()"><option value="">— Client comptant —</option></select>
             </div>
-            <button class="encaisse-btn" style="margin-top:12px" onclick="processSale()">
+            <button class="encaisse-btn kp-pay-btn" type="button" onclick="processSale()">
               <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-              Encaisser <span id="enc-amt">0&nbsp;FCFA</span>
+              <span>Encaisser <span id="enc-amt">0&nbsp;FCFA</span></span><kbd>F9</kbd>
             </button>
-            <button onclick="printLastTicket()" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;margin-top:8px"><svg class="ic" aria-hidden="true"><use href="#i-printer"/></svg> Dernier ticket encaissé</button>
-          </div>
-          <div class="pos-day-card">
-            <div class="pos-day-heading"><span>ACTIVITÉ DE LA SESSION</span><span class="pos-day-pulse"></span></div><div style="font-size:12px;color:#a7f3d0;margin-bottom:4px">Ventes encaissées</div>
-            <div class="pos-day-ca" id="pos-d-ca">0&nbsp;FCFA</div>
-            <div class="pos-day-sub" id="pos-d-cnt">0 transaction</div>
-            <div style="display:flex;gap:8px;margin-top:10px;font-size:12px">
-              <div class="pos-day-method"><div><svg class="ic" aria-hidden="true"><use href="#i-cash"/></svg> Espèces</div><strong id="pos-d-cash">0&nbsp;FCFA</strong></div><div class="pos-day-method"><div><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Mobile Money</div><strong id="pos-d-mm">0&nbsp;FCFA</strong></div>
-            </div>
-            <button class="btn btn-outline btn-sm" style="width:100%;justify-content:center;margin-top:10px" onclick="clotureCaisse()">Clôturer la journée (Rapport Z)</button>
-          </div>
+          </section>
         </div>
+
+        <!-- Activité de la session et raccourcis -->
+        <footer class="kp-foot">
+          <div class="kp-stats">
+            <span>Ventes <strong id="pos-d-cnt">0</strong></span>
+            <span>Chiffre d'affaires <strong id="pos-d-ca">0&nbsp;FCFA</strong></span>
+            <span>Espèces <strong id="pos-d-cash">0&nbsp;FCFA</strong></span>
+            <span>Mobile Money <strong id="pos-d-mm">0&nbsp;FCFA</strong></span>
+          </div>
+          <div class="kp-keys" aria-label="Raccourcis clavier"><span><kbd>F2</kbd> Rechercher</span><span><kbd>F7</kbd> Attente</span><span><kbd>F8</kbd> Reprendre</span><span><kbd>F9</kbd> Encaisser</span><span><kbd>↑↓</kbd> Ligne</span><span><kbd>Suppr</kbd> Supprimer</span></div>
+          <div class="kp-foot-actions">
+            <button class="kp-tool" type="button" onclick="printLastTicket()"><svg class="ic" aria-hidden="true"><use href="#i-printer"/></svg><span>Dernier ticket</span></button>
+            <button class="kp-tool strong" type="button" onclick="clotureCaisse()"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg><span>Clôturer (Rapport Z)</span></button>
+          </div>
+        </footer>
       </div>
     </div>
 
@@ -1236,6 +1268,12 @@
   <div class="alert-box ab-amber" id="cash-close-recap" style="margin-bottom:14px"></div>
   <div class="fg"><label class="fl">Espèces réellement comptées (FCFA)</label><input class="fi" type="number" min="0" id="cash-counted"/></div>
   <div class="modal-ftr"><button class="btn btn-outline" onclick="closeM('m-caisse-close')">Annuler</button><button class="btn btn-green" onclick="confirmCashClose()">Clôturer et générer le rapport Z</button></div>
+</div></div>
+
+<div class="modal-overlay" id="m-pos-attente"><div class="modal">
+  <div class="modal-hdr"><div class="modal-title">Tickets en attente</div><button class="modal-close" onclick="closeM('m-pos-attente')">×</button></div>
+  <div class="kp-held-list" id="kp-held-list"></div>
+  <div class="modal-ftr"><button class="btn btn-outline" onclick="closeM('m-pos-attente')">Fermer</button></div>
 </div></div>
 
 <div class="modal-overlay" id="m-facture"><div class="modal modal-lg">
