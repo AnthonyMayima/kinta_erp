@@ -29,7 +29,7 @@ async function waitForServer() {
     } catch (_) {}
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  throw new Error('The test server does not start');
+  throw new Error('Le serveur de test ne démarre pas');
 }
 
 test.before(async () => {
@@ -54,7 +54,7 @@ test.after(() => {
   try { fs.unlinkSync(dbPath); } catch (_) {}
 });
 
-test('protects the critical creation, sync and till flows', async () => {
+test('protège les parcours critiques de création, synchronisation et caisse', async () => {
   const weak = await request('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify({ boutique_nom: 'Test', admin_login: 'admin', admin_password: '123456' })
@@ -63,7 +63,7 @@ test('protects the critical creation, sync and till flows', async () => {
 
   const registered = await request('/api/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ boutique_nom: 'Test Shop', admin_login: 'admin', admin_password: 'test-1234' })
+    body: JSON.stringify({ boutique_nom: 'Boutique Test', admin_login: 'admin', admin_password: 'test-1234' })
   });
   assert.equal(registered.response.status, 200);
   const headers = { Authorization: `Bearer ${registered.data.token}` };
@@ -79,8 +79,8 @@ test('protects the critical creation, sync and till flows', async () => {
   const initial = await request('/api/state', { headers });
   assert.equal(initial.data.version, 0);
   const state = initial.data.state;
-  state.produits.push({ id: 'P-TEST', nom: 'Test product', stk: 5, pv: 1000 });
-  state.clients.push({id:'C-TEST',nom:'Credit customer',solde:0,credit:1500});
+  state.produits.push({ id: 'P-TEST', nom: 'Produit test', stk: 5, pv: 1000 });
+  state.clients.push({id:'C-TEST',nom:'Client crédit',solde:0,credit:1500});
 
   const saved = await request('/api/state', {
     method: 'PUT', headers,
@@ -108,31 +108,31 @@ test('protects the critical creation, sync and till flows', async () => {
   assert.equal(excessiveDiscount.response.status, 400);
 
   const sell=body=>request('/api/caisse/ventes',{method:'POST',headers,body:JSON.stringify({lignes:[{produit_id:'P-TEST',quantite:1}],...body})});
-  assert.equal((await sell({mode:'Credit'})).response.status,400);
-  const credit=await sell({mode:'Credit',client_id:'C-TEST'});
+  assert.equal((await sell({mode:'Crédit'})).response.status,400);
+  const credit=await sell({mode:'Crédit',client_id:'C-TEST'});
   assert.equal(credit.response.status,200);
-  assert.equal(credit.data.ticket.statut,'On credit');
+  assert.equal(credit.data.ticket.statut,'À crédit');
   assert.equal(credit.data.ticket.caissier,'admin');
   assert.equal(credit.data.state.clients.find(c=>c.id==='C-TEST').solde,1000);
   assert.equal(credit.data.state.mouvements.length,state.mouvements.length);
   assert.equal(credit.data.session.ventes_especes,0);
   assert.equal(credit.data.state.produits.find(p=>p.id==='P-TEST').stk,4);
-  assert.equal((await sell({mode:'Credit',client_id:'C-TEST'})).response.status,409);
-  const user=await request('/api/users',{method:'POST',headers,body:JSON.stringify({login:'cashier-test',password:'cashier-1234',role:'cashier',nom:'Second till'})});
+  assert.equal((await sell({mode:'Crédit',client_id:'C-TEST'})).response.status,409);
+  const user=await request('/api/users',{method:'POST',headers,body:JSON.stringify({login:'cashier-test',password:'cashier-1234',role:'caissier',nom:'Caisse secondaire'})});
   assert.equal(user.response.status,200);
   const login=await request('/api/auth/login',{method:'POST',body:JSON.stringify({login:'cashier-test',password:'cashier-1234'})});
   assert.equal(login.response.status,200);
   const cashierHeaders={Authorization:`Bearer ${login.data.token}`};
   const second=await request('/api/caisse/ouvrir',{method:'POST',headers:cashierHeaders,body:JSON.stringify({fonds_initial:200})});
   assert.equal(second.response.status,200);
-  const cashSale=await request('/api/caisse/ventes',{method:'POST',headers:cashierHeaders,body:JSON.stringify({mode:'Cash',lignes:[{produit_id:'P-TEST',quantite:1}]})});
-  assert.equal(cashSale.data.ticket.caissier,'Second till');
+  const cashSale=await request('/api/caisse/ventes',{method:'POST',headers:cashierHeaders,body:JSON.stringify({mode:'Espèces',lignes:[{produit_id:'P-TEST',quantite:1}]})});
+  assert.equal(cashSale.data.ticket.caissier,'Caisse secondaire');
   assert.notEqual(cashSale.data.ticket.sessionId,credit.data.ticket.sessionId);
   const denied=await request('/api/caisse/cloturer',{method:'POST',headers:cashierHeaders,body:JSON.stringify({session_id:opened.data.session.id,especes_comptees:5000})});
   assert.equal(denied.response.status,403);
   const closed=await request('/api/caisse/cloturer',{method:'POST',headers,body:JSON.stringify({session_id:second.data.session.id,especes_comptees:1200})});
   assert.equal(closed.response.status,200);
-  assert.equal(closed.data.rapport_z.caissier,'Second till');
+  assert.equal(closed.data.rapport_z.caissier,'Caisse secondaire');
   assert.equal(closed.data.rapport_z.ecart,0);
   const own=await request('/api/caisse/session',{headers});
   assert.equal(own.data.session.id,opened.data.session.id);

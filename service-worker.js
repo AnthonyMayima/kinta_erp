@@ -1,5 +1,5 @@
-const CACHE='kinta-v7.1-en-za';
-const SHELL=['/','/index.html','/assets/css/styles.css','/assets/js/currency.js','/assets/js/app.js','/assets/vendor/chart.umd.min.js','/assets/icons/favicon.svg','/manifest.webmanifest'];
+const CACHE='kinta-v7.2-fr-cg';
+const SHELL=['/','/index.html','/assets/css/styles.css','/assets/js/devise.js','/assets/js/app.js','/assets/vendor/chart.umd.min.js','/assets/icons/favicon.svg','/manifest.webmanifest'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

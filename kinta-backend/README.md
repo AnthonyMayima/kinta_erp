@@ -1,21 +1,21 @@
-# 🚀 Kinta ERP — Complete deployment guide
+# 🚀 Kinta ERP — Guide de déploiement complet
 
 ## Architecture
 
 ```
-Browser (Chrome/Firefox)
+Navigateur (Chrome/Firefox)
         ↕ HTTPS
-Render.com (free server)
+Render.com (serveur gratuit)
   ├── Node.js + Express (API)
-  ├── SQLite (database)
+  ├── SQLite (base de données)
   └── Kinta HTML (frontend)
 ```
 
 ---
 
-## ✅ Step 1 — Prepare the files (5 min)
+## ✅ Étape 1 — Préparer les fichiers (5 min)
 
-You need this `kinta-backend/` folder with:
+Vous avez besoin de ce dossier `kinta-backend/` avec :
 ```
 kinta-backend/
 ├── src/
@@ -27,144 +27,144 @@ kinta-backend/
 └── render.yaml
 ```
 
-The server serves the frontend (`index.html`, `assets/`, `kinta-admin/`) from the repository root,
-so deploy the whole repository, not only this folder. `render.yaml` already sets `rootDir: kinta-backend`.
+Le serveur sert le frontend (`index.html`, `assets/`, `kinta-admin/`) depuis la racine du dépôt :
+déployez donc tout le dépôt, pas seulement ce dossier. `render.yaml` définit déjà `rootDir: kinta-backend`.
 
 ---
 
-## ✅ Step 2 — GitHub (10 min)
+## ✅ Étape 2 — GitHub (10 min)
 
-1. Create a free account on **github.com**
-2. Create a new public or private repository named `kinta-erp`
-3. Push the whole Kinta folder (the repository root, not only `kinta-backend/`)
-
----
-
-## ✅ Step 3 — Deploy on Render.com (10 min)
-
-1. Create an account on **render.com** (free)
-2. Click **"New +"** → **"Web Service"**
-3. Connect your GitHub account
-4. Select the `kinta-erp` repository
-5. Fill in:
-   - **Name**: `kinta-erp`
-   - **Runtime**: `Node`
-   - **Build Command**: `npm install`
-   - **Start Command**: `node src/server.js`
-6. Click **"Create Web Service"**
-
-Render deploys automatically. After about 3 minutes:
-- Your URL will be: `https://kinta-erp.onrender.com`
-- Test: `https://kinta-erp.onrender.com/health`
+1. Créer un compte gratuit sur **github.com**
+2. Créer un nouveau dépôt public ou privé nommé `kinta-erp`
+3. Envoyer tout le dossier Kinta (la racine du dépôt, pas seulement `kinta-backend/`)
 
 ---
 
-## ✅ Step 4 — Frontend
+## ✅ Étape 3 — Déployer sur Render.com (10 min)
 
-Nothing to configure: the frontend is served by the same server and already calls the API
-on the same address (`/api/...`).
+1. Créer un compte sur **render.com** (gratuit)
+2. Cliquer sur **« New + »** → **« Web Service »**
+3. Connecter votre compte GitHub
+4. Sélectionner le dépôt `kinta-erp`
+5. Renseigner :
+   - **Name** : `kinta-erp`
+   - **Runtime** : `Node`
+   - **Build Command** : `npm install`
+   - **Start Command** : `node src/server.js`
+6. Cliquer sur **« Create Web Service »**
+
+Render déploie automatiquement. Après environ 3 minutes :
+- Votre adresse sera : `https://kinta-erp.onrender.com`
+- Test : `https://kinta-erp.onrender.com/health`
 
 ---
 
-## ✅ Step 5 — Create the team accounts
+## ✅ Étape 4 — Frontend
 
-Once deployed, go to:
+Rien à configurer : le frontend est servi par le même serveur et appelle déjà l'API
+à la même adresse (`/api/...`).
+
+---
+
+## ✅ Étape 5 — Créer les comptes de l'équipe
+
+Une fois déployé, ouvrir :
 ```
 https://kinta-erp.onrender.com/api/auth/boutiques
 ```
-You will see your shop's ID.
+Vous verrez l'identifiant de votre boutique.
 
-Then create the accounts through the Kinta interface → Settings → Users.
+Créez ensuite les comptes depuis l'interface Kinta → Paramètres → Utilisateurs.
 
-Or through the API (with a tool such as Postman):
+Ou via l'API (avec un outil comme Postman) :
 ```bash
-# Create a cashier
+# Créer un caissier
 curl -X POST https://kinta-erp.onrender.com/api/users \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Authorization: Bearer VOTRE_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"login":"cashier1","password":"cashier-1234","role":"cashier","nom":"Marie Ngoma"}'
+  -d '{"login":"caissier1","password":"caisse-1234","role":"caissier","nom":"Marie Ngoma"}'
 ```
 
 ---
 
-## 📋 Default accounts
+## 📋 Comptes par défaut
 
-When you create your shop with `/api/auth/register`, you choose:
-- **Admin username**: whatever you set
-- **Admin password**: whatever you set
+Lorsque vous créez votre boutique avec `/api/auth/register`, vous choisissez :
+- **Identifiant administrateur** : celui que vous voulez
+- **Mot de passe administrateur** : celui que vous voulez
 
-You then create the other accounts from the interface.
+Vous créez ensuite les autres comptes depuis l'interface.
 
 ---
 
-## 🔐 Roles and permissions
+## 🔐 Rôles et permissions
 
-| Role | Access |
+| Rôle | Accès |
 |------|-------|
-| **admin** | Everything (settings, users, deletion) |
-| **cashier** | Till, sales, messaging |
-| **salesperson** | Read only (dashboard, products, customers) |
-| **accountant** | Accounting, messaging |
+| **admin** | Tout (paramètres, utilisateurs, suppression) |
+| **caissier** | Caisse, ventes, messagerie |
+| **vendeur** | Lecture seule (tableau de bord, produits, clients) |
+| **comptable** | Comptabilité, messagerie |
 
 ---
 
-## 📱 Mobile access
+## 📱 Accès mobile
 
-Once deployed, your team can connect from:
-- **PC**: Chrome/Firefox browser → Render URL
-- **Phone**: mobile browser → same URL
-- **Tablet**: same
-
----
-
-## ⚠️ Important notes
-
-1. **Render free plan**: the server "falls asleep" after 15 min of inactivity. The first connection afterwards can take 30-60 seconds. To avoid this, use a paid plan (~$7/month).
-
-2. **Backups**: SQLite data is stored on the Render disk (1 GB). Export JSON backups regularly from Settings.
-
-3. **Security**: change `JWT_SECRET` in the Render environment variables (Settings → Environment).
+Une fois déployé, votre équipe peut se connecter depuis :
+- **PC** : navigateur Chrome/Firefox → adresse Render
+- **Téléphone** : navigateur mobile → même adresse
+- **Tablette** : idem
 
 ---
 
-## 🔧 Environment variables on Render
+## ⚠️ Remarques importantes
 
-In Render → your service → Environment:
+1. **Offre gratuite Render** : le serveur « s'endort » après 15 min d'inactivité. La première connexion suivante peut prendre 30 à 60 secondes. Pour l'éviter, passer à une offre payante (environ 7 $/mois).
 
-| Variable | Value |
+2. **Sauvegardes** : les données SQLite sont stockées sur le disque Render (1 Go). Exportez régulièrement des sauvegardes JSON depuis les Paramètres.
+
+3. **Sécurité** : changez `JWT_SECRET` dans les variables d'environnement Render (Settings → Environment).
+
+---
+
+## 🔧 Variables d'environnement sur Render
+
+Dans Render → votre service → Environment :
+
+| Variable | Valeur |
 |----------|--------|
 | `NODE_ENV` | `production` |
-| `JWT_SECRET` | `a_long_random_secret_here` |
+| `JWT_SECRET` | `un_long_secret_aleatoire_ici` |
 | `DB_PATH` | `/data/kinta.db` |
-| `PORT` | `3000` (automatic on Render) |
+| `PORT` | `3000` (automatique sur Render) |
 
 ---
 
-## 📞 Available API endpoints
+## 📞 Points d'accès de l'API
 
-| Method | URL | Description |
+| Méthode | URL | Description |
 |---------|-----|-------------|
-| POST | `/api/auth/register` | Create a new shop |
-| POST | `/api/auth/login` | Sign in |
-| GET | `/api/dashboard` | Real-time stats |
-| GET/POST | `/api/produits` | Products |
-| GET/POST | `/api/ventes` | Sales |
-| GET/POST | `/api/clients` | Customers |
-| GET/POST | `/api/fournisseurs` | Suppliers |
-| GET/POST | `/api/mouvements` | Treasury |
-| GET/POST | `/api/depenses` | Expenses |
-| GET/POST | `/api/employes` | Employees |
-| GET/POST | `/api/retours` | Returns |
-| GET/POST | `/api/commandes` | Supplier orders |
-| GET/POST | `/api/journal` | Accounting journal |
-| GET | `/health` | Server status |
+| POST | `/api/auth/register` | Créer une nouvelle boutique |
+| POST | `/api/auth/login` | Se connecter |
+| GET | `/api/dashboard` | Statistiques en temps réel |
+| GET/POST | `/api/produits` | Produits |
+| GET/POST | `/api/ventes` | Ventes |
+| GET/POST | `/api/clients` | Clients |
+| GET/POST | `/api/fournisseurs` | Fournisseurs |
+| GET/POST | `/api/mouvements` | Trésorerie |
+| GET/POST | `/api/depenses` | Dépenses |
+| GET/POST | `/api/employes` | Employés |
+| GET/POST | `/api/retours` | Retours |
+| GET/POST | `/api/commandes` | Commandes fournisseurs |
+| GET/POST | `/api/journal` | Journal comptable |
+| GET | `/health` | État du serveur |
 
 ---
 
-## 🆘 Troubleshooting
+## 🆘 Dépannage
 
-- Check the logs in Render → Logs
-- Open `/health` to see whether the server is online
-- Check that the JWT token has not expired (8 hours by default)
+- Consulter les journaux dans Render → Logs
+- Ouvrir `/health` pour vérifier que le serveur est en ligne
+- Vérifier que le jeton JWT n'a pas expiré (8 heures par défaut)
 
-**Kinta support contact**: contact@kinta-erp.com
+**Contact support Kinta** : contact@kinta-erp.com

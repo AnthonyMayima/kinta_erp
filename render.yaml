@@ -1,6 +1,6 @@
-# Render Blueprint: Kinta Server 1 (Soweto Shop demo) on the free plan.
-# Free plan = no persistent disk: every restart or wake-up from sleep
-# starts again from the demo data in kinta-backend/database/kinta.db.
+# Blueprint Render : serveur 1 de Kinta (démo Boutique Poto-Poto) sur l'offre gratuite.
+# Offre gratuite = pas de disque persistant : chaque redémarrage ou réveil après mise en veille
+# repart des données de démonstration de kinta-backend/database/kinta.db.
 services:
   - type: web
     name: kinta-erp

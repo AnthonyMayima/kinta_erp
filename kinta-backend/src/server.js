@@ -14,7 +14,7 @@ const FRONTEND_ROOT = path.resolve(__dirname, '../..');
 const isProduction = process.env.NODE_ENV === 'production';
 
 app.disable('x-powered-by');
-// Behind Render's proxy: use the visitor's real IP so login limits apply per person.
+// Derrière le proxy de Render : utiliser la vraie IP du visiteur pour que la limite de connexion s'applique par personne.
 if (isProduction) app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
 app.use(cors({ origin: isProduction ? false : true, methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'], allowedHeaders: ['Content-Type','Authorization'] }));
@@ -22,10 +22,10 @@ app.use(compression());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-const loginLimiter = rateLimit({ windowMs: 15*60*1000, max: 30, message: { error: 'Too many attempts, try again in 15 min.' } });
-const apiLimiter  = rateLimit({ windowMs: 60*1000, max: 500, message: { error: 'Too many requests.' } });
+const loginLimiter = rateLimit({ windowMs: 15*60*1000, max: 30, message: { error: 'Trop de tentatives, réessayez dans 15 min.' } });
+const apiLimiter  = rateLimit({ windowMs: 60*1000, max: 500, message: { error: 'Trop de requêtes.' } });
 
-// Single frontend source: the files at the project root.
+// Une seule source frontend : les fichiers à la racine du projet.
 app.use('/assets', express.static(path.join(FRONTEND_ROOT, 'assets'), { maxAge: isProduction ? '1d' : 0 }));
 app.get('/manifest.webmanifest', (req, res) => res.sendFile(path.join(FRONTEND_ROOT, 'manifest.webmanifest')));
 app.get('/service-worker.js', (req, res) => res.sendFile(path.join(FRONTEND_ROOT, 'service-worker.js')));
@@ -48,32 +48,32 @@ app.use('/api', apiLimiter, apiRoutes);
 // SPA fallback
 app.get('*', (req, res) => {
   const p = path.join(FRONTEND_ROOT, 'index.html');
-  require('fs').existsSync(p) ? res.sendFile(p) : res.json({ message: 'Kinta ERP API online', url: '/health' });
+  require('fs').existsSync(p) ? res.sendFile(p) : res.json({ message: 'Kinta ERP API en ligne', url: '/health' });
 });
 
 // Error handler
-app.use((err, req, res, next) => { console.error(err.stack || err.message); res.status(500).json({ error: isProduction ? 'Server error' : err.message }); });
+app.use((err, req, res, next) => { console.error(err.stack || err.message); res.status(500).json({ error: isProduction ? 'Erreur serveur' : err.message }); });
 
 // Start — init DB first (async)
 async function start() {
-  await getDB(); // Initialises sql.js and the schema
+  await getDB(); // Initialise sql.js et le schéma
   app.listen(PORT, '0.0.0.0', () => {
     console.log('');
     console.log('╔══════════════════════════════════════╗');
-    console.log('║        KINTA ERP — API Server        ║');
+    console.log('║        KINTA ERP — Serveur API       ║');
     console.log('╠══════════════════════════════════════╣');
     console.log(`║  Port  : ${PORT}                          ║`);
     console.log(`║  URL   : http://localhost:${PORT}          ║`);
     console.log('╚══════════════════════════════════════╝');
     console.log('');
-    console.log('Available endpoints:');
-    console.log('  POST /api/auth/register — Create a shop');
-    console.log('  POST /api/auth/login — Sign in');
-    console.log('  GET /api/dashboard — Stats (auth required)');
-    console.log('  GET /api/produits — Products');
-    console.log('  GET /api/ventes — Sales');
-    console.log('  ... and all other endpoints');
+    console.log('Endpoints disponibles:');
+    console.log('  POST /api/auth/register  — Créer une boutique');
+    console.log('  POST /api/auth/login     — Se connecter');
+    console.log('  GET  /api/dashboard      — Stats (auth requise)');
+    console.log('  GET  /api/produits       — Produits');
+    console.log('  GET  /api/ventes         — Ventes');
+    console.log('  ... et tous les autres endpoints');
   });
 }
 
-start().catch(e => { console.error('❌ Error:', e.message); process.exit(1); });
+start().catch(e => { console.error('❌ Erreur:', e.message); process.exit(1); });

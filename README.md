@@ -1,49 +1,51 @@
-# Kinta — web version
+# Kinta — version web
 
-This version splits the original HTML file into a clear web structure, without changing the visual identity or the existing business rules.
+Logiciel de gestion commerciale (caisse, stock, crédits clients, trésorerie et comptabilité)
+pour les commerces de Brazzaville, en République du Congo. L'application est en français et
+les montants sont en francs CFA (FCFA), avec une TVA à 18 %.
 
-## Getting started
+## Démarrage
 
-You need [Node.js](https://nodejs.org) 18 or later (the LTS version is fine) and Git.
+Il faut [Node.js](https://nodejs.org) 18 ou plus récent (la version LTS convient) et Git.
 
 ```powershell
-git clone <repository URL>
-cd <repository folder>\kinta-backend
+git clone <adresse du dépôt>
+cd <dossier du dépôt>\kinta-backend
 npm install
 npm start
 ```
 
-Then open `http://localhost:3000` and sign in with `admin` / `kinta2026`.
-That is server 1, the shop with generated data. See [The two servers](#the-two-servers)
-for the second server, used to test a new shop.
+Ouvrez ensuite `http://localhost:3000` et connectez-vous avec `admin` / `kinta2026`.
+C'est le serveur 1, la boutique avec des données générées. Voir [Les deux serveurs](#les-deux-serveurs)
+pour le second serveur, qui sert à tester une nouvelle boutique.
 
-On Windows PowerShell, if `npm` is blocked by the script execution policy, use
-`npm.cmd install` and `npm.cmd start` instead.
+Sous Windows PowerShell, si `npm` est bloqué par la stratégie d'exécution des scripts, utilisez
+`npm.cmd install` et `npm.cmd start` à la place.
 
 ## Structure
 
-- `index.html`: application structure
-- `assets/css/styles.css`: Kinta styles
-- `assets/js/app.js`: JavaScript logic and interactions
-- `assets/js/currency.js`: South African rand formatting and amount conversion
-- `assets/vendor/chart.umd.min.js`: charts, available offline
-- `assets/icons/favicon.svg`: site icon
+- `index.html` : structure de l'application
+- `assets/css/styles.css` : styles de Kinta
+- `assets/js/app.js` : logique et interactions JavaScript
+- `assets/js/devise.js` : affichage des montants en francs CFA
+- `assets/vendor/chart.umd.min.js` : graphiques, disponibles hors connexion
+- `assets/icons/favicon.svg` : icône du site
 
-## The two servers
+## Les deux serveurs
 
-Kinta can run as two completely separate servers on the same computer. Each one has its own database, so nothing done on one ever shows up on the other.
+Kinta peut fonctionner sous forme de deux serveurs totalement séparés sur le même ordinateur. Chacun a sa propre base de données : rien de ce qui est fait sur l'un n'apparaît sur l'autre.
 
-| | Server 1 — main shop | Server 2 — new shop for testing |
+| | Serveur 1 — boutique principale | Serveur 2 — nouvelle boutique de test |
 |---|---|---|
-| Address | `http://localhost:3000` | `http://localhost:3001` |
-| How to start | `npm.cmd start` in `kinta-backend` | double-click `start-new-shop.bat` |
-| Database | `kinta-backend/database/kinta.db` | `kinta-backend/database/kinta-new.db` |
-| Content | The **Soweto Shop**, already filled with generated data: products, customers, sales, expenses, employees, returns, supplier orders… | Starts **empty**. Use it to test creating and running a brand-new shop from scratch. |
+| Adresse | `http://localhost:3000` | `http://localhost:3001` |
+| Lancement | `npm.cmd start` dans `kinta-backend` | double-clic sur `demarrer-nouvelle-boutique.bat` |
+| Base de données | `kinta-backend/database/kinta.db` | `kinta-backend/database/kinta-new.db` |
+| Contenu | La **Boutique Poto-Poto**, déjà remplie de données générées : produits, clients, ventes, dépenses, employés, retours, commandes fournisseurs… | Démarre **vide**. Sert à tester la création et la gestion d'une toute nouvelle boutique. |
 
-### Server 1 — the shop with generated data
+### Serveur 1 — la boutique avec des données générées
 
-Use this server to explore Kinta with realistic data already in place: every page
-(dashboard, till, reports, accounting…) has something to show.
+Ce serveur permet de découvrir Kinta avec des données réalistes déjà en place : chaque page
+(tableau de bord, caisse, rapports, comptabilité…) a quelque chose à montrer.
 
 ```powershell
 cd kinta-backend
@@ -51,86 +53,83 @@ npm.cmd install
 npm.cmd start
 ```
 
-Then open `http://localhost:3000` and sign in with `admin` / `kinta2026`.
-Opening `index.html` directly does not allow connecting to the API.
+Ouvrez ensuite `http://localhost:3000` et connectez-vous avec `admin` / `kinta2026`.
+L'ouverture directe de `index.html` ne permet pas la connexion à l'API.
 
-### Server 2 — test a new shop
+### Serveur 2 — tester une nouvelle boutique
 
-Use this server to try the full journey of a new customer: creating the shop, adding
-products and users, opening the till and making the first sale.
+Ce serveur permet de suivre le parcours complet d'un nouveau client : création de la boutique,
+ajout des produits et des utilisateurs, ouverture de la caisse et première vente.
 
-1. Double-click `start-new-shop.bat`, then open `http://localhost:3001`.
-2. On first launch, click **Create a new shop** and fill in the business and its administrator.
+1. Double-cliquez sur `demarrer-nouvelle-boutique.bat`, puis ouvrez `http://localhost:3001`.
+2. Au premier lancement, cliquez sur **Créer une nouvelle boutique** et renseignez le commerce ainsi que son administrateur.
 
-This instance uses `kinta-backend/database/kinta-new.db` and never touches the Soweto Shop
-database `kinta.db`. It also enables a test clock, so you can simulate another date
-to test reports and closing days.
+Cette instance utilise `kinta-backend/database/kinta-new.db` et ne touche jamais la base
+`kinta.db` de la Boutique Poto-Poto. Elle active aussi une horloge de test, pour simuler une
+autre date et tester les rapports et les clôtures de journée.
 
-To start again from an empty shop, stop server 2 and run (from the `kinta` folder):
+Pour repartir d'une boutique vide, arrêtez le serveur 2 puis lancez (depuis le dossier `kinta`) :
 
 ```powershell
 Remove-Item -LiteralPath '.\kinta-backend\database\kinta-new.db' -Force -ErrorAction SilentlyContinue
 Get-ChildItem -LiteralPath '.\kinta-backend\database\backups' -File |
   Where-Object Name -Like 'kinta-new-*.db' |
   Remove-Item -Force
-.\start-new-shop.bat
+.\demarrer-nouvelle-boutique.bat
 ```
 
-### Start both servers at once
+### Lancer les deux serveurs en même temps
 
-From the repository folder, in PowerShell:
+Depuis le dossier du dépôt, dans PowerShell :
 
 ```powershell
-Start-Process cmd.exe -ArgumentList '/k','cd /d kinta-backend && npm.cmd start'; Start-Process '.\start-new-shop.bat'
+Start-Process cmd.exe -ArgumentList '/k','cd /d kinta-backend && npm.cmd start'; Start-Process '.\demarrer-nouvelle-boutique.bat'
 ```
 
-## Automatic checks
+## Vérification automatique
 
-The critical flows can be checked without touching the real databases:
+Les parcours critiques peuvent être vérifiés sans toucher aux bases réelles :
 
 ```powershell
 cd kinta-backend
 npm.cmd test
 ```
 
-The test uses a temporary database and checks shop creation, passwords, sync
-conflicts and till closing, as well as credit sales, closing by the manager,
-the expenses display, account histories and the Excel colours.
+Le test utilise une base temporaire et contrôle la création de boutique, les mots de passe,
+les conflits de synchronisation et la clôture de caisse, ainsi que les ventes à crédit,
+la clôture par le gérant, l'affichage des dépenses, les historiques de comptes et les
+couleurs Excel.
 
-## Till and treasury
+## Caisse et trésorerie
 
-- At the till, select a customer then **On credit** to record a sale without
-  payment. The balance due increases and the customer's credit limit, if positive,
-  is enforced. Payments are recorded in **Customers**.
-- Sales show the cashier recorded on the sale. An old sale without this
-  information shows "Not specified".
-- In **Treasury**, clicking **Main till**, **E-wallet** or **Bank** opens its
-  history, transfers included. The customer receivables balance is shown with a
-  link to payments.
-- **Export treasury (Excel)** downloads a SpreadsheetML `.xml` file that opens in
-  Excel: income in green, outgoings in red, transfers in blue.
-- The manager can close an open till from **Control**, button **Close**, after
-  entering the cash counted. The Z report is kept.
+- En caisse, sélectionner un client puis **À crédit** pour enregistrer une vente
+  sans encaissement. Le solde dû augmente et le plafond client, s'il est positif,
+  est contrôlé. Les règlements se font dans **Clients**.
+- Les ventes affichent le caissier enregistré sur la vente. Une ancienne vente
+  sans cette information affiche « Non renseigné ».
+- Dans **Trésorerie**, cliquer sur **Caisse principale**, **Mobile Money** ou
+  **Banque** ouvre son historique, transferts inclus. Le solde des créances clients
+  est affiché avec un accès aux règlements.
+- **Exporter la trésorerie (Excel)** télécharge un fichier SpreadsheetML `.xml`
+  ouvrable dans Excel : entrées vertes, sorties rouges, transferts bleus.
+- Le gérant peut clôturer une caisse ouverte depuis **Contrôle**, bouton
+  **Clôturer**, après saisie des espèces comptées. Le rapport Z est conservé.
 
-After an update, restart the backend and refresh the browser page.
+Après une mise à jour, redémarrer le backend et actualiser la page du navigateur.
 
-## Demo credentials
+## Identifiants de démonstration
 
-- Manager: `admin` / `kinta2026`
-- Cashier: `caissier1` / `caisse123`
-- Salesperson: `vendeur1` / `vente123`
+- Gérant : `admin` / `kinta2026`
+- Caissier : `caissier1` / `caisse123`
+- Vendeur : `vendeur1` / `vente123`
 
-## Data
+## Données
 
-Data is saved in the backend database, and a local cache helps ride out a brief
-connection loss. In production, `JWT_SECRET` and `INITIAL_ADMIN_PASSWORD` must be
-set, then change the initial password after the first sign-in.
+Les données sont sauvegardées dans la base du backend et un cache local permet de résister
+à une coupure momentanée. En production, définir obligatoirement `JWT_SECRET` et
+`INITIAL_ADMIN_PASSWORD`, puis changer le mot de passe initial après la première connexion.
 
-New shops and new users require a password of at least 8 characters. Existing
-accounts keep working. If two devices change the same data at the same time, Kinta
-blocks the older save and asks you to refresh instead of silently overwriting the
-recent changes.
-
-Older databases stored statuses, payment methods and categories in French. The
-backend converts them to English automatically when it starts
-(`kinta-backend/database/english-migration.js`), so an older database can be reused as is.
+Les nouvelles boutiques et les nouveaux utilisateurs exigent un mot de passe d'au moins
+8 caractères. Les comptes déjà créés continuent de fonctionner. Si deux appareils modifient
+simultanément les mêmes données, Kinta bloque la sauvegarde la plus ancienne et demande
+d'actualiser au lieu d'écraser silencieusement les changements récents.

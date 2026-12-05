@@ -2,8 +2,8 @@ node_modules/
 *.db
 *.db-shm
 *.db-wal
-# Server 1 demo data (Soweto Shop) is shared with the repository.
-# Server 2 (kinta-new.db) and the backups stay local.
+# Les données de démo du serveur 1 (Boutique Poto-Poto) sont partagées dans le dépôt.
+# Le serveur 2 (kinta-new.db) et les sauvegardes restent en local.
 !database/kinta.db
 .env
 .DS_Store
