@@ -9,6 +9,9 @@ node_modules/
 *.out
 *.err
 *.log
+*.db.tmp
+kinta-backend/database/backups/
+kinta-backend/database/kinta-new.db
 
 # Secrets
 .env

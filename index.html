@@ -91,7 +91,7 @@
 <aside class="sidebar">
   <div class="sb-top">
     <div class="sb-brand">
-      <div class="sb-logo"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg></div>
+      <button class="sb-logo" type="button" onclick="toggleSidebar()" aria-label="Réduire ou agrandir le menu"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg></button>
       <div class="sb-name">Kinta</div>
       <button class="sb-collapse" type="button" onclick="toggleSidebar()" title="Réduire le menu" aria-label="Réduire le menu"><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
     </div>
@@ -483,6 +483,10 @@
               <button class="kp-mode" type="button" id="pay-credit" onclick="setPayMode('Crédit')"><svg class="ic" aria-hidden="true"><use href="#i-card"/></svg><span>À crédit</span><kbd>F6</kbd></button>
             </div>
             <input type="hidden" id="pos-mode" value="Espèces"/>
+            <div id="pos-mobile-provider" class="kp-mobile-provider" hidden>
+              <button type="button" id="pos-provider-mtn" onclick="setPayMode('Mobile Money (MTN)')">MTN</button>
+              <button type="button" id="pos-provider-airtel" onclick="setPayMode('Mobile Money (Airtel)')">Airtel</button>
+            </div>
             <div class="kp-cash" id="monnaie-wrap">
               <label class="kp-label" for="pos-recu">Montant reçu (FCFA)</label>
               <input class="kp-recu" type="number" min="0" id="pos-recu" placeholder="0" inputmode="numeric" oninput="calcMonnaie()"/>
@@ -641,7 +645,7 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
             </div>
             <div>
-              <div style="font-size:12px;color:#64748b;margin-bottom:4px">Trésorerie totale</div>
+              <div style="font-size:12px;color:#64748b;margin-bottom:4px">Trésorerie comptable</div>
               <div style="font-size:20px;font-weight:700;color:#0f172a;line-height:1" id="tr-solde">—</div>
               <div style="font-size:11px;color:#94a3b8;margin-top:4px" id="tr-updated">Mis à jour maintenant</div>
             </div>
@@ -679,7 +683,7 @@
             <div>
               <div style="font-size:12px;color:#64748b;margin-bottom:4px">Solde disponible</div>
               <div style="font-size:20px;font-weight:700;color:#0f172a;line-height:1" id="tr-dispo">—</div>
-              <div style="font-size:11px;color:#94a3b8;margin-top:4px">Entrées − Sorties</div>
+              <div style="font-size:11px;color:#94a3b8;margin-top:4px">Soldes opérateurs si connectés</div>
             </div>
           </div>
         </div>
@@ -710,7 +714,7 @@
         <div style="font-size:15px;font-weight:600;color:#0f172a">Comptes de trésorerie</div>
         <button class="btn btn-outline btn-sm" onclick="openTreasuryOptions()">Voir tous les comptes</button>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr 320px;gap:12px;margin-bottom:16px">
+      <div class="treasury-accounts">
         <div class="card card-sm" style="cursor:pointer" onclick="openAccountHistory('caisse')" onmouseover="this.style.boxShadow='0 4px 12px rgba(0,0,0,.07)'" onmouseout="this.style.boxShadow=''">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
             <div style="width:36px;height:36px;background:#f0fdf4;border-radius:9px;display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></div>
@@ -721,14 +725,21 @@
           <div style="font-size:12px;color:#64748b;font-weight:500;margin-top:4px">Solde actuel</div>
           <div class="cash-negative-warning" id="cpt-caisse-warning" role="status" hidden><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span>Solde espèces négatif : une caisse ne peut pas l'être. Vérifiez les opérations saisies.</span></div>
         </div>
-        <div class="card card-sm" style="cursor:pointer" onclick="openAccountHistory('mobile')" onmouseover="this.style.boxShadow='0 4px 12px rgba(0,0,0,.07)'" onmouseout="this.style.boxShadow=''">
+        <div class="card card-sm treasury-wallet" onclick="openAccountHistory('mtn')">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
             <div style="width:36px;height:36px;background:#fff7ed;border-radius:9px;display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f97316" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></div>
-            <div style="font-size:13px;font-weight:500;color:#374151">Mobile Money</div>
+            <div style="font-size:13px;font-weight:500;color:#374151">MTN Mobile Money</div>
             <svg style="margin-left:auto;width:16px;height:16px;stroke:#94a3b8;fill:none;stroke-width:2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
           </div>
-          <div style="font-size:22px;font-weight:700;color:#0f172a" id="cpt-mobile">0&nbsp;FCFA</div>
-          <div style="font-size:12px;color:#64748b;font-weight:500;margin-top:4px">Solde actuel</div>
+          <div class="wallet-balance" id="cpt-mtn">0&nbsp;FCFA</div>
+          <div class="wallet-status" id="cpt-mtn-status">Solde comptable</div>
+          <button class="btn btn-outline btn-xs" type="button" onclick="event.stopPropagation();openMobileWallet('mtn')">Connexion et opérations</button>
+        </div>
+        <div class="card card-sm treasury-wallet" onclick="openAccountHistory('airtel')">
+          <div class="wallet-heading"><span class="wallet-provider-icon airtel"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></span><span>Airtel Money</span><svg class="wallet-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></div>
+          <div class="wallet-balance" id="cpt-airtel">0&nbsp;FCFA</div>
+          <div class="wallet-status" id="cpt-airtel-status">Solde comptable</div>
+          <button class="btn btn-outline btn-xs" type="button" onclick="event.stopPropagation();openMobileWallet('airtel')">Connexion et opérations</button>
         </div>
         <div class="card card-sm" style="cursor:pointer" onclick="openAccountHistory('banque')" onmouseover="this.style.boxShadow='0 4px 12px rgba(0,0,0,.07)'" onmouseout="this.style.boxShadow=''">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
@@ -741,7 +752,13 @@
         </div>
 
         <!-- Résumé du mois — panneau droit -->
-        <div class="card card-sm" style="display:flex;flex-direction:column;gap:0">
+        <div class="card card-sm legacy-wallet" id="legacy-mobile-wallet" hidden onclick="openAccountHistory('mobile')">
+          <div class="wallet-heading">Mobile Money à reclasser</div>
+          <div class="wallet-balance" id="cpt-mobile">0&nbsp;FCFA</div>
+          <div class="wallet-status">Opérateur non renseigné</div>
+          <button class="btn btn-outline btn-xs" onclick="event.stopPropagation();openTreasuryOperation('transfer');g('mv-source').value='mobile'">Reclasser par transfert</button>
+        </div>
+        <div class="card card-sm treasury-month-summary" style="display:flex;flex-direction:column;gap:0">
           <div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:12px" id="tr-month-title">Résumé du mois</div>
           <div class="stat-row"><span class="stat-lbl">Solde au début</span><span class="stat-val" id="tr-opening">—</span></div>
           <div class="stat-row"><span class="stat-lbl">Total des entrées</span><span class="stat-val" style="color:#16a34a" id="tr-enc2">—</span></div>
@@ -1078,7 +1095,7 @@
           </div>
           <div class="card">
             <div class="card-title" style="margin-bottom:14px">Bilan — Passif</div>
-            <div class="stat-row"><span class="stat-lbl">Capital initial</span><span class="stat-val">1&nbsp;000&nbsp;000&nbsp;FCFA</span></div>
+            <div class="stat-row"><span class="stat-lbl">Capital initial</span><span class="stat-val">Non renseigné</span></div>
             <div class="stat-row"><span class="stat-lbl">Résultat de l'exercice</span><span class="stat-val" id="bilan-resultat">—</span></div>
             <div class="stat-row"><span class="stat-lbl">Dettes fournisseurs</span><span class="stat-val" style="color:#ef4444" id="bilan-dettes">—</span></div>
             <div class="stat-row"><span class="stat-lbl">TVA à reverser</span><span class="stat-val" style="color:#a855f7" id="bilan-tva-p">—</span></div>
@@ -1230,6 +1247,11 @@
             <tbody id="t-users"></tbody></table>
           </div>
           <div class="card">
+            <div class="card-hdr"><span class="card-title">Connexions Mobile Money</span><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></div>
+            <div class="wallet-settings-row"><div><strong>MTN Mobile Money</strong><small id="settings-mtn-status">Non connecté</small></div><button class="btn btn-outline btn-sm" onclick="openMobileWallet('mtn')">Configurer</button></div>
+            <div class="wallet-settings-row"><div><strong>Airtel Money</strong><small id="settings-airtel-status">Non connecté</small></div><button class="btn btn-outline btn-sm" onclick="openMobileWallet('airtel')">Configurer</button></div>
+          </div>
+          <div class="card">
             <div class="card-title" style="margin-bottom:12px">Données</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-outline btn-sm" onclick="openM('m-chg-mdp')"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg> Changer MDP</button>
@@ -1315,8 +1337,8 @@
   <div class="frow"><div class="fg"><label class="fl">Date</label><input class="fi" type="date" id="mv-date"/></div><div class="fg"><label class="fl">Montant (FCFA) *</label><input class="fi" type="number" id="mv-mont" placeholder="0"/></div></div>
   <div class="fg"><label class="fl">Description *</label><input class="fi" id="mv-lib" placeholder="ex: Vente Facture F-041"/></div>
   <div class="fg" id="mv-mode-wrap"><label class="fl">Mode paiement</label><select class="fs" id="mv-mode" onchange="syncTreasuryAccountFromMode()"><option value="Espèces">Espèces</option><option>Mobile Money (MTN)</option><option>Mobile Money (Airtel)</option><option value="Virement">Virement</option></select></div>
-  <div class="fg" id="mv-account-wrap"><label class="fl">Compte</label><select class="fs" id="mv-account"><option value="caisse">Caisse principale</option><option value="mobile">Mobile Money</option><option value="banque">Banque</option></select></div>
-  <div class="frow" id="mv-transfer-wrap" style="display:none"><div class="fg"><label class="fl">Compte source</label><select class="fs" id="mv-source"><option value="caisse">Caisse principale</option><option value="mobile">Mobile Money</option><option value="banque">Banque</option></select></div><div class="fg"><label class="fl">Compte destination</label><select class="fs" id="mv-destination"><option value="mobile">Mobile Money</option><option value="banque">Banque</option><option value="caisse">Caisse principale</option></select></div></div>
+  <div class="fg" id="mv-account-wrap"><label class="fl">Compte</label><select class="fs" id="mv-account"><option value="caisse">Caisse principale</option><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option><option value="mobile">Mobile Money à reclasser</option><option value="banque">Banque</option></select></div>
+  <div class="frow" id="mv-transfer-wrap" style="display:none"><div class="fg"><label class="fl">Compte source</label><select class="fs" id="mv-source"><option value="caisse">Caisse principale</option><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option><option value="mobile">Mobile Money à reclasser</option><option value="banque">Banque</option></select></div><div class="fg"><label class="fl">Compte destination</label><select class="fs" id="mv-destination"><option value="mtn">MTN Mobile Money</option><option value="airtel">Airtel Money</option><option value="banque">Banque</option><option value="caisse">Caisse principale</option><option value="mobile">Mobile Money à reclasser</option></select></div></div>
   <div class="modal-ftr"><button class="btn btn-outline" onclick="closeM('m-mouv')">Annuler</button><button class="btn btn-green" onclick="saveMouv()">Enregistrer</button></div>
 </div></div>
 
@@ -1335,7 +1357,7 @@
   <div class="modal-hdr"><div class="modal-title">Nouvelle dépense</div><button class="modal-close" onclick="closeM('m-depense')">×</button></div>
   <div class="fg"><label class="fl">Description *</label><input class="fi" id="dep-lib" placeholder="ex: Achat marchandises"/></div>
   <div class="frow"><div class="fg"><label class="fl">Montant (FCFA) *</label><input class="fi" type="number" id="dep-mont" placeholder="0"/></div><div class="fg"><label class="fl">Date</label><input class="fi" type="date" id="dep-date"/></div></div>
-  <div class="frow"><div class="fg"><label class="fl">Catégorie</label><select class="fs" id="dep-cat"><option value="Achat de stock">Achat de stock</option><option value="Loyer">Loyer</option><option value="Salaires">Salaires</option><option>Transport</option><option value="Électricité">Électricité</option><option value="Autres">Autre</option></select></div><div class="fg"><label class="fl">Mode paiement</label><select class="fs" id="dep-mode"><option value="Espèces">Espèces</option><option>Mobile Money</option><option value="Virement">Virement</option></select></div></div>
+  <div class="frow"><div class="fg"><label class="fl">Catégorie</label><select class="fs" id="dep-cat"><option value="Achat de stock">Achat de stock</option><option value="Loyer">Loyer</option><option value="Salaires">Salaires</option><option>Transport</option><option value="Électricité">Électricité</option><option value="Autres">Autre</option></select></div><div class="fg"><label class="fl">Mode paiement</label><select class="fs" id="dep-mode"><option value="Espèces">Espèces</option><option>Mobile Money (MTN)</option><option>Mobile Money (Airtel)</option><option value="Virement">Virement</option></select></div></div>
   <div class="fg">
     <label class="fl">Récurrence</label>
     <select class="fs" id="dep-recur">
@@ -1543,7 +1565,7 @@
   <input type="hidden" id="rec-cmd-index"/>
   <div class="frow"><div class="fg"><label class="fl">N° facture fournisseur *</label><input class="fi" id="rec-facture" placeholder="FAC-FOUR-001"/></div><div class="fg"><label class="fl">Réception</label><input class="fi" type="date" id="rec-date"/></div></div>
   <div class="frow"><div class="fg"><label class="fl">Frais annexes (transport, douane…)</label><input class="fi" type="number" min="0" id="rec-frais" value="0" oninput="updateReceptionTotal()"/></div><div class="fg"><label class="fl">Montant payé maintenant</label><input class="fi" type="number" min="0" id="rec-paye" value="0" oninput="updateReceptionTotal()"/></div></div>
-  <div class="fg"><label class="fl">Mode paiement</label><select class="fs" id="rec-mode"><option value="Espèces">Espèces</option><option>Mobile Money</option><option value="Virement">Virement</option></select></div>
+  <div class="fg"><label class="fl">Mode paiement</label><select class="fs" id="rec-mode"><option value="Espèces">Espèces</option><option>Mobile Money (MTN)</option><option>Mobile Money (Airtel)</option><option value="Virement">Virement</option></select></div>
   <div class="alert-box ab-amber" id="rec-solde" style="margin-top:8px"></div>
   <div class="modal-ftr"><button class="btn btn-outline" onclick="closeM('m-reception-achat')">Annuler</button><button class="btn btn-green" onclick="confirmReceptionAchat()">Réceptionner et comptabiliser</button></div>
 </div></div>
@@ -1553,7 +1575,7 @@
   <input type="hidden" id="pay-ach-index"/>
   <div class="alert-box ab-amber" id="pay-ach-recap" style="margin-bottom:14px"></div>
   <div class="frow"><div class="fg"><label class="fl">Montant à payer *</label><input class="fi" type="number" min="1" id="pay-ach-montant"/></div><div class="fg"><label class="fl">Date</label><input class="fi" type="date" id="pay-ach-date"/></div></div>
-  <div class="fg"><label class="fl">Mode paiement</label><select class="fs" id="pay-ach-mode"><option value="Espèces">Espèces</option><option>Mobile Money</option><option value="Virement">Virement</option></select></div>
+  <div class="fg"><label class="fl">Mode paiement</label><select class="fs" id="pay-ach-mode"><option value="Espèces">Espèces</option><option>Mobile Money (MTN)</option><option>Mobile Money (Airtel)</option><option value="Virement">Virement</option></select></div>
   <div class="modal-ftr"><button class="btn btn-outline" onclick="closeM('m-paiement-achat')">Annuler</button><button class="btn btn-green" onclick="savePaiementAchat()">Enregistrer le paiement</button></div>
 </div></div>
 
@@ -1609,7 +1631,52 @@
 </div></div>
 
 
+<div class="modal-overlay" id="m-mobile-wallet"><div class="modal modal-lg mobile-wallet-modal">
+  <div class="modal-hdr"><div class="modal-title" id="wallet-title">Mobile Money</div><button class="modal-close" onclick="closeM('m-mobile-wallet')" aria-label="Fermer">×</button></div>
+  <div id="wallet-panel-status" class="wallet-panel-status" role="status"></div>
+  <div class="wallet-summary">
+    <div><span>Solde opérateur</span><strong id="wallet-provider-balance">—</strong></div>
+    <div><span>Solde Kinta</span><strong id="wallet-book-balance">—</strong></div>
+    <div><span>Écart à rapprocher</span><strong id="wallet-difference">—</strong></div>
+  </div>
+  <form id="wallet-connect-form" onsubmit="connectMobileWallet(event)">
+    <div class="frow">
+      <div class="fg"><label class="fl" for="wallet-phone">Numéro du compte (+242)</label><input class="fi" id="wallet-phone" type="tel" placeholder="+242061234567" required pattern="\+242[0-9]{9}"/></div>
+      <div class="fg"><label class="fl" for="wallet-initial">Solde initial simulé (FCFA)</label><input class="fi" id="wallet-initial" type="number" min="0" step="1" value="0"/></div>
+    </div>
+    <div class="wallet-connect-actions">
+      <button class="btn btn-green" id="wallet-connect-button" type="submit">Connecter</button>
+      <a class="btn btn-outline" id="wallet-portal" target="_blank" rel="noopener noreferrer">Portail opérateur</a>
+    </div>
+    <div id="wallet-config-note" class="wallet-status"></div>
+  </form>
+  <div id="wallet-connected-actions" class="wallet-connect-actions" hidden>
+    <button class="btn btn-green" onclick="syncMobileWallet()">Actualiser le solde</button>
+    <button class="btn btn-outline" onclick="disconnectMobileWallet()">Déconnecter</button>
+  </div>
+  <form id="wallet-simulation-form" class="wallet-simulation-form" onsubmit="simulateMobileWallet(event)" hidden>
+    <div class="wallet-section-title">Simuler une transaction externe</div>
+    <div class="frow">
+      <div class="fg"><label class="fl" for="wallet-kind">Opération</label><select class="fs" id="wallet-kind" onchange="updateWalletMatchOptions()"><option value="receive">Réception d'argent</option><option value="send">Envoi d'argent</option><option value="deposit">Dépôt</option><option value="withdrawal">Retrait</option><option value="fee">Frais seuls</option></select></div>
+      <div class="fg"><label class="fl" for="wallet-amount">Montant (FCFA)</label><input class="fi" id="wallet-amount" type="number" min="1" step="1" required oninput="updateWalletMatchOptions()"/></div>
+    </div>
+    <div class="frow">
+      <div class="fg"><label class="fl" for="wallet-fee">Frais (FCFA)</label><input class="fi" id="wallet-fee" type="number" min="0" step="1" value="0" required/></div>
+      <div class="fg"><label class="fl" for="wallet-counterparty">Correspondant</label><input class="fi" id="wallet-counterparty" maxlength="100" placeholder="Numéro ou nom"/></div>
+    </div>
+    <div class="frow">
+      <div class="fg"><label class="fl" for="wallet-reference">Référence unique</label><input class="fi" id="wallet-reference" required maxlength="100" pattern="[A-Za-z0-9_\-]+"/></div>
+      <div class="fg" id="wallet-counter-wrap" hidden><label class="fl" for="wallet-counter-account">Compte de contrepartie</label><select class="fs" id="wallet-counter-account"><option value="">Externe à Kinta</option><option value="caisse">Caisse principale</option><option value="banque">Banque</option></select></div>
+    </div>
+    <div class="fg"><label class="fl" for="wallet-match">Rapprochement</label><select class="fs" id="wallet-match"><option value="">Créer un nouveau mouvement</option></select></div>
+    <button type="submit" class="btn btn-green">Simuler et synchroniser</button>
+  </form>
+  <div class="wallet-section-title">Historique de synchronisation</div>
+  <div class="tbl-wrap wallet-history"><table><thead><tr><th>Date / Référence</th><th>Opération</th><th>Montant</th><th>Frais</th><th>Solde</th></tr></thead><tbody id="wallet-event-rows"></tbody></table></div>
+</div></div>
+
 <script src="assets/js/devise.js"></script>
 <script src="assets/js/app.js"></script>
+<script src="assets/js/mobile-money.js"></script>
 </body>
 </html>

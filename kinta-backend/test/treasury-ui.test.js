@@ -6,6 +6,16 @@ const vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../../assets/js/app.js'),'utf8');
 function extract(name){const start=source.indexOf('function '+name+'(');assert.ok(start>=0);const end=source.indexOf('\n}',start)+2;return source.slice(start,end);}
 
+test('les ventes équilibrent la TVA et les pertes restent visibles',()=>{
+  const db={settings:{tva:18},factures:[{num:'TK-1',date:'2026-10-04',client:'Test',montant:11800,statut:'Payée',mode:'Espèces',lignes:[{q:1,unitCost:12000}]}],depenses:[],achats:[],journal:[],produits:[]};
+  const context=vm.createContext({db});
+  vm.runInContext(extract('buildAllEcritures')+extract('salesMetrics'),context);
+  const entries=vm.runInContext('buildAllEcritures()',context);
+  assert.equal(entries.filter(e=>e.type==='debit').reduce((sum,e)=>sum+e.montant,0),11800);
+  assert.equal(entries.filter(e=>e.type==='credit').reduce((sum,e)=>sum+e.montant,0),11800);
+  assert.equal(vm.runInContext('salesMetrics(db.factures).benef',context),-200);
+});
+
 test('affiche les dépenses et attribue chaque vente à son caissier enregistré',()=>{
   let rendered;
   const context=vm.createContext({db:{depenses:[{date:'2026-10-04',lib:'Loyer',cat:'Charges',montant:250,mode:'Espèces'}],factures:[{date:'2026-10-04',num:'TK-1',caissier:'Caisse secondaire',montant:1000,statut:'Payée'}]},fmt:String,money:String,amt:String,esc:String,fmtDate:String,icon:String,sg:()=>{},setTimeout:()=>{},renderPaginatedTable:(id,rows)=>{rendered={id,rows};}});
@@ -32,4 +42,19 @@ test('historique des comptes : transferts et export Excel coloré',async()=>{
   assert.match(xml,/<Style ss:ID="out"><Font ss:Color="#EF4444"/);
   assert.match(xml,/<Cell ss:StyleID="out"><Data ss:Type="String">Sortie/);
   assert.match(xml,/Frais &amp; banque/);assert.equal(filename,'kinta-tresorerie-2026-10-04.xml');
+});
+
+test('sépare les portefeuilles historiques MTN, Airtel et non identifiés',()=>{
+  const mouvements=[
+    {type:'in',montant:1000,mode:'Mobile Money (MTN)'},
+    {type:'in',montant:500,mode:'Mobile Money (Airtel)',account:'mobile'},
+    {type:'in',montant:100,mode:'Mobile Money'},
+    {type:'transfer',montant:50,sourceAccount:'mobile',destinationAccount:'airtel'}
+  ];
+  const context=vm.createContext({db:{mouvements}});
+  const start=source.indexOf('function treasuryAccountFromMode('),end=source.indexOf('function openTreasuryOptions(',start);
+  vm.runInContext(source.slice(start,end),context);
+  assert.equal(vm.runInContext('treasuryBalances().mtn',context),1000);
+  assert.equal(vm.runInContext('treasuryBalances().airtel',context),550);
+  assert.equal(vm.runInContext('treasuryBalances().mobile',context),50);
 });

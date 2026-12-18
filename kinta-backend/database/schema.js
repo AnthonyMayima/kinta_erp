@@ -33,9 +33,27 @@ async function getDB() {
 // Save DB to disk (called after every write)
 function saveDB() {
   if (!db) return;
+  // Keep one recovery snapshot per day and database before replacing the file.
+  if (fs.existsSync(DB_PATH)) {
+    const backupDirectory = path.join(path.dirname(DB_PATH), 'backups');
+    const date = new Date().toISOString().slice(0, 10);
+    const backup = path.join(backupDirectory, path.basename(DB_PATH, '.db') + '-daily-' + date + '.db');
+    if (!fs.existsSync(backup)) {
+      fs.mkdirSync(backupDirectory, { recursive: true });
+      fs.copyFileSync(DB_PATH, backup, fs.constants.COPYFILE_EXCL);
+    }
+  }
   const data = db.export();
   const buffer = Buffer.from(data);
-  fs.writeFileSync(DB_PATH, buffer);
+  const temporary = DB_PATH + '.tmp';
+  const fd = fs.openSync(temporary, 'w');
+  try {
+    fs.writeFileSync(fd, buffer);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(temporary, DB_PATH);
 }
 
 function run(sql, params = []) {
@@ -70,13 +88,13 @@ function transaction(fn) {
   try {
     fn();
     db.run("COMMIT;");
-    transactionDepth--;
-    saveDB();
   } catch(e) {
-    transactionDepth--;
     try { db.run("ROLLBACK;"); } catch (_) {}
     throw e;
+  } finally {
+    transactionDepth--;
   }
+  saveDB();
 }
 
 function initSchema() {
@@ -208,6 +226,24 @@ function initSchema() {
     CREATE TABLE IF NOT EXISTS app_state (
       boutique_id TEXT PRIMARY KEY, data TEXT NOT NULL,
       updated_at TEXT DEFAULT (datetime('now')), version INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS caisse_requetes (
+      boutique_id TEXT NOT NULL, utilisateur_id TEXT NOT NULL,
+      request_id TEXT NOT NULL, payload TEXT NOT NULL, ticket TEXT NOT NULL,
+      PRIMARY KEY(boutique_id, utilisateur_id, request_id)
+    );
+    CREATE TABLE IF NOT EXISTS mobile_wallets (
+      boutique_id TEXT NOT NULL, provider TEXT NOT NULL,
+      phone TEXT NOT NULL, mode TEXT NOT NULL,
+      balance INTEGER, synced_at TEXT,
+      PRIMARY KEY(boutique_id, provider)
+    );
+    CREATE TABLE IF NOT EXISTS mobile_wallet_events (
+      boutique_id TEXT NOT NULL, provider TEXT NOT NULL, reference TEXT NOT NULL,
+      kind TEXT NOT NULL, amount INTEGER NOT NULL, fee INTEGER NOT NULL DEFAULT 0,
+      counterparty TEXT, occurred_at TEXT NOT NULL, balance_after INTEGER NOT NULL,
+      movement_id TEXT, fee_movement_id TEXT,
+      PRIMARY KEY(boutique_id, provider, reference)
     );
     CREATE TABLE IF NOT EXISTS audit_log (
       id TEXT PRIMARY KEY, boutique_id TEXT NOT NULL, user_id TEXT,

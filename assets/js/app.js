@@ -12,11 +12,6 @@ const CATS = {
   'Matériaux BTP':['Ciment & Mortier','Peinture','Tuyauterie','Carrelage'],
   Autre:['Divers']
 };
-const USERS = {
-  admin:     {pass:'kinta2026', role:'admin',    label:'Gérant',        initials:'G'},
-  caissier1: {pass:'caisse123', role:'caissier', label:'Caissier',      initials:'C'},
-  vendeur1:  {pass:'vente123',  role:'vendeur',  label:'Vendeur',       initials:'V'},
-};
 const STORE_KEY = 'kinta_v4_db';
 const TOKEN_KEY = 'kinta_api_token';
 let API_TOKEN = sessionStorage.getItem(TOKEN_KEY) || '';
@@ -112,12 +107,15 @@ let rapportChart = null;
 
 /* ════════════════ PERSISTENCE ════════════════ */
 let _saveTimer=null;
-function userStoreKey(){return CU?.username?STORE_KEY+'_'+CU.username:STORE_KEY;}
+let lastSavedState=null;
+let pendingSave=null;
+let pendingCashSale=null;
+function userStoreKey(){return CU?.id?STORE_KEY+'_'+CU.id:STORE_KEY;}
 async function loadData(){
-  let local=null;try{const raw=localStorage.getItem(userStoreKey())||(CU?.role==='admin'?localStorage.getItem(STORE_KEY):null);if(raw)local=JSON.parse(raw);}catch(_){}
+  let local=null;try{const raw=localStorage.getItem(userStoreKey());if(raw)local=JSON.parse(raw);}catch(_){}
   if(!API_TOKEN){if(local)db={...DEF,...local};return;}
-  try{const result=await apiCall('GET','/state');STATE_VERSION=Number(result.version)||0;if(result.state)db=mergeServerState(result.state);else if(local&&CU?.role==='admin'){db={...DEF,...local};await persistServer();}}
-  catch(e){if(local)db={...DEF,...local};toast(e.message,'amber');}
+  try{const result=await apiCall('GET','/state');STATE_VERSION=Number(result.version)||0;if(result.state){db=mergeServerState(result.state);lastSavedState=JSON.stringify(safeState());}else if(local&&CU?.role==='admin'){db={...DEF,...local};await persistServer();}}
+  catch(e){if(local)db=mergeServerState(local);else db=mergeServerState({clients:[],produits:[],fournisseurs:[],factures:[],mouvements:[],depenses:[],employes:[]});toast(e.message,'amber');}
 }
 function mergeServerState(state){
   if(CU?.role==='admin')return {...DEF,...state,settings:{...DEF.settings,...(state.settings||{})}};
@@ -126,12 +124,20 @@ function mergeServerState(state){
 }
 function safeState(){const state=JSON.parse(JSON.stringify(db));if(state.settings)delete state.settings.users;return state;}
 async function persistServer(){
-  if(!API_TOKEN)return;
-  try{const result=await apiCall('PUT','/state',{state:safeState(),base_version:STATE_VERSION});STATE_VERSION=Number(result.version)||STATE_VERSION;}
-  catch(e){toast((e.code==='STATE_CONFLICT'?'Conflit de synchronisation : actualisez la page. ':'Sauvegarde serveur impossible : ')+e.message,'red');}
+  if(!['admin','comptable'].includes(CU?.role))return true;
+  if(!API_TOKEN)return false;
+  while(pendingSave)await pendingSave;
+  const state=safeState(),snapshot=JSON.stringify(state);
+  if(snapshot===lastSavedState)return true;
+  if(STATE_VERSION===null)return false;
+  pendingSave=(async()=>{
+    try{const result=await apiCall('PUT','/state',{state,base_version:STATE_VERSION});STATE_VERSION=Number(result.version);lastSavedState=snapshot;return true;}
+    catch(e){toast((e.code==='STATE_CONFLICT'?'Conflit de synchronisation : exportez vos modifications avant de recharger. ':'Sauvegarde serveur impossible : ')+e.message,'red');return false;}
+  })();
+  try{return await pendingSave;}finally{pendingSave=null;}
 }
 function saveAll(){try{localStorage.setItem(userStoreKey(),JSON.stringify(safeState()));}catch(_){}clearTimeout(_saveTimer);_saveTimer=setTimeout(persistServer,500);}
-setInterval(saveAll,30000);
+setInterval(()=>{if(CU)saveAll();},30000);
 if(window.kintaAPI){window.kintaAPI.loadData().then(d=>{if(d)db={...DEF,...d};}).catch(()=>{});}
 
 /* ════════════════ HELPERS ════════════════ */
@@ -159,22 +165,7 @@ function productAvatar(name,extraClass=''){
 /* ════════════════ AUTH ════════════════ */
 let curRole = 'admin';
 function selRole(r,btn){curRole=r;document.querySelectorAll('.auth-role').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
-function login(){
-  const u=gv('au').trim(), p=gv('ap');
-  const err=g('auth-err');
-  const user=USERS[u];
-  if(!user||user.pass!==p){
-    err.style.display='block';
-    const inp=g('au');if(inp){inp.style.borderColor='#ef4444';setTimeout(()=>inp.style.borderColor='',1500);}
-    return;
-  }
-  err.style.display='none';
-  CU={username:u,...user};
-  g('auth-screen').style.display='none';
-  g('app').style.display='flex';
-  initApp();
-}
-function doLogout(){confirmDo('Se déconnecter ?',()=>{saveAll();API_TOKEN='';sessionStorage.removeItem(TOKEN_KEY);CU=null;location.reload();});}
+function doLogout(){confirmDo('Se déconnecter ?',async()=>{if(!await persistServer())return;API_TOKEN='';sessionStorage.removeItem(TOKEN_KEY);CU=null;location.reload();});}
 async function registerBoutique(){
   const boutique_nom=gv('reg-shop-name').trim(),admin_login=gv('reg-admin-login').trim(),admin_password=gv('reg-admin-password'),button=g('reg-submit');
   if(!boutique_nom||!admin_login||admin_password.length<8){toast('Nom, identifiant et mot de passe de 8 caractères minimum requis','red');return;}
@@ -472,23 +463,36 @@ function renderVentes(){
     <td><div style="display:flex;gap:5px">
       <button class="btn btn-outline btn-xs" onclick="previewInv(${i})" title="Voir la vente" aria-label="Voir la vente">${icon('eye')}</button>
       <button class="btn-icon" onclick="previewInv(${i})" title="Imprimer" aria-label="Imprimer">${icon('printer')}</button>
-      ${f.statut==='En attente'?`<button class="btn btn-success btn-xs" onclick="encaisser(${i})">✓ Encaisser</button>`:''}
-      ${f.statut!=='Annulée'?`<button class="btn btn-danger btn-xs" onclick="annulerVente(${i})">✕ Annuler</button>`:''}
+      ${typeof CU!=='undefined'&&CU?.role==='admin'&&f.statut==='En attente'?`<button class="btn btn-success btn-xs" onclick="encaisser(${i})">✓ Encaisser</button>`:''}
+      ${typeof CU!=='undefined'&&CU?.role==='admin'&&f.statut!=='Annulée'?`<button class="btn btn-danger btn-xs" onclick="annulerVente(${i})">✕ Annuler</button>`:''}
     </div></td>
   </tr>`);
   setTimeout(()=>makeSortable('t-ventes'),50);renderPaginatedTable('t-ventes', rows, 'Aucune vente enregistrée', 7);
 }
 
 function encaisser(i){
+  if(CU?.role!=='admin')return;
+  const invoice=db.factures[i];
+  if(!invoice||invoice.statut!=='En attente')return;
+  const quantities=new Map();
+  for(const line of invoice.lignes||[]){
+    if(line.productId)quantities.set(line.productId,(quantities.get(line.productId)||0)+Number(line.q));
+  }
+  for(const [id,qty] of quantities){
+    const product=db.produits.find(p=>p.id===id);
+    if(!product||!Number.isFinite(qty)||qty<=0||product.stk<qty){toast('Stock insuffisant ou produit invalide','red');return;}
+  }
+  for(const [id,qty] of quantities)db.produits.find(p=>p.id===id).stk-=qty;
+  invoice.stockDebited=true;
   db.factures[i].statut='Payée';
-  db.mouvements.unshift({id:'MV'+uid(),date:today(),lib:'Encaissement '+db.factures[i].num,type:'in',montant:db.factures[i].montant,mode:'Espèces'});
+  db.mouvements.unshift({id:'MV'+uid(),date:today(),lib:'Encaissement '+db.factures[i].num,type:'in',montant:db.factures[i].montant,mode:invoice.mode||'Espèces',user:CU.label});
   notifyAdminOfCashierSale(db.factures[i]);
   renderVentes();renderTreso();updateKPIs();updateAlerts();saveAll();confetti();
   toast('Vente encaissée — '+money(db.factures[i].montant),'green');
 }
 function previewInv(i){
   const f=db.factures[i];const s=db.settings;
-  const tva=s.tva||18;const ht=Math.round(f.montant/(1+tva/100));const tvaA=f.montant-ht;
+  const tva=f.tva??s.tva??18;const ht=Math.round(f.montant/(1+tva/100));const tvaA=f.montant-ht;
   const rows=(f.lignes||[]).map(l=>`<tr><td>${esc(l.d)}</td><td style="text-align:center">${esc(l.q)}</td><td style="text-align:right">${amt(l.pu)}</td><td style="text-align:right">${amt(l.t)}</td></tr>`).join('')||`<tr><td colspan="4" style="text-align:center;color:#9ca3af;padding:12px">Détail non disponible</td></tr>`;
   g('inv-content').innerHTML=`<div class="inv-preview" id="printable-inv">
     <div class="inv-hdr"><div><div class="inv-co">${esc(s.nom)}</div><div style="color:#64748b;font-size:12px;margin-top:4px">${esc(s.adresse)}</div><div style="color:#64748b;font-size:12px">${esc(s.tel)}</div>${s.rccm?`<div style="color:#9ca3af;font-size:11px;margin-top:3px">RCCM: ${esc(s.rccm)}${s.niu?' · NIU: '+esc(s.niu):''}</div>`:''}</div>
@@ -717,12 +721,16 @@ function saveCli(){
   renderCli();closeM('m-cli');['c-nom','c-tel','c-email','c-ville','c-credit','c-adr'].forEach(id=>{const e=g(id);if(e)e.value='';});saveAll();toast('Client ajouté','green');
 }
 function saveFacture(){
+  if(CU?.role!=='admin'){toast('Utilisez la caisse pour enregistrer une vente','amber');return;}
   const cli=gv('f-cli');if(!cli){toast('Choisissez un client','red');return;}
   const ligs=getLignes('f-lignes','f-tot');const ht=ligs.reduce((a,l)=>a+l.t,0);if(!ht){toast('Ajoutez au moins une ligne','red');return;}
   const excess=ligs.find(l=>l.productId&&l.q>(db.produits.find(p=>p.id===l.productId)?.stk||0));if(excess){toast('Stock insuffisant pour '+excess.d,'red');return;}
-  const tva=db.settings.tva||15;const montant=Math.round(ht*(1+tva/100));
-  const num='TK-'+appNow().getFullYear()+'-'+String(db.factures.length+1).padStart(5,'0');
-  db.factures.unshift({id:'V'+uid(),num,client:cli,date:gv('f-date')||today(),ech:gv('f-ech'),montant,statut:'En attente',mode:gv('f-mode'),lignes:ligs,caissier:CU?.label||CU?.nom||'Utilisateur',caissierId:CU?.id});
+  const tva=db.settings.tva??18;const montant=Math.round(ht*(1+tva/100));
+  const prefix='TK-'+appNow().getFullYear()+'-';
+  const sequence=db.factures.reduce((max,f)=>String(f.num).startsWith(prefix)?Math.max(max,Number(String(f.num).split('-').pop())||0):max,0);
+  const num=prefix+String(sequence+1).padStart(5,'0');
+  ligs.forEach(l=>{l.unitCost=Number(db.produits.find(p=>p.id===l.productId)?.pa)||0;});
+  db.factures.unshift({id:'V'+uid(),num,client:cli,date:gv('f-date')||today(),ech:gv('f-ech'),montant,tva,statut:'En attente',mode:gv('f-mode'),lignes:ligs,caissier:CU?.label||CU?.nom||'Utilisateur',caissierId:CU?.id});
   renderVentes();closeM('m-facture');clearLignes('f-lignes','f-tot');renderSetupGuide();saveAll();toast('Vente créée — '+money(montant),'green');
 }
 function saveProd(){
@@ -947,9 +955,14 @@ function getPOSRemise(sub=cart.reduce((a,i)=>a+i.prix*i.qty,0)){
   return rt==='pct'?roundMoney(sub*Math.min(rv,100)/100):Math.min(rv,sub);
 }
 function setPayMode(m){
+  if(m==='Mobile Money')m='Mobile Money (MTN)';
   g('pos-mode').value=m;
-  const ids={'Espèces':'pay-esp','Mobile Money':'pay-mm','Crédit':'pay-credit'};
-  Object.values(ids).forEach(id=>g(id)?.classList.toggle('on',id===ids[m]));
+  const mobile=m.startsWith('Mobile Money');
+  const ids={'Espèces':'pay-esp','Crédit':'pay-credit'};
+  ['pay-esp','pay-mm','pay-credit'].forEach(id=>g(id)?.classList.toggle('on',id===(mobile?'pay-mm':ids[m])));
+  if(g('pos-mobile-provider'))g('pos-mobile-provider').hidden=!mobile;
+  g('pos-provider-mtn')?.classList.toggle('on',m==='Mobile Money (MTN)');
+  g('pos-provider-airtel')?.classList.toggle('on',m==='Mobile Money (Airtel)');
   const mw=g('monnaie-wrap');if(mw)mw.classList.toggle('off',m!=='Espèces');
   if(m==='Crédit'&&!gv('pos-cli'))toast('Choisissez le client pour une vente à crédit','amber');
   calcMonnaie();
@@ -1001,20 +1014,25 @@ async function processSale(){
   if(mode==='Espèces'&&recu>0&&recu<total){toast('Montant reçu insuffisant : il manque '+money(total-recu),'red');return;}
   const button=document.querySelector('.encaisse-btn');if(button)button.disabled=true;
   try{
-    const result=await apiCall('POST','/caisse/ventes',{client_nom:cli,client_id:client?.id,mode,remise,lignes:cart.map(i=>({produit_id:i.id,quantite:i.qty}))});
+    if(!await persistServer())return;
+    const sale={client_nom:cli,client_id:client?.id,mode,remise,lignes:cart.map(i=>({produit_id:i.id,quantite:i.qty}))};
+    const signature=JSON.stringify(sale);
+    if(!pendingCashSale||pendingCashSale.signature!==signature)pendingCashSale={signature,id:globalThis.crypto?.randomUUID?.()||uid()+Date.now()};
+    const result=await apiCall('POST','/caisse/ventes',{...sale,request_id:pendingCashSale.id});
+    pendingCashSale=null;
     if(result.version!==undefined)STATE_VERSION=Number(result.version)||STATE_VERSION;
-    db=mergeServerState(result.state);cashSession=result.session;lastCompletedTicket=result.ticket;notifyAdminOfCashierSale(result.ticket);
+    db=mergeServerState(result.state);lastSavedState=JSON.stringify(safeState());cashSession=result.session?.statut==='ouverte'?result.session:null;lastCompletedTicket=result.ticket;
     const change=mode==='Espèces'&&recu>=total?recu-total:0;
     clearCart();setPayMode('Espèces');const pc=g('pos-cli');if(pc)pc.value='';
     syncCashSessionUI();renderPOSGrid('',currentPOSCat());updateKPIs();updateAlerts();renderSetupGuide();saveAll();confetti();
     toast((mode==='Crédit'?'Vente à crédit enregistrée — ':'Vente encaissée — ')+money(result.ticket.montant)+(change>0?' · Rendu : '+money(change):''),'green');
     showTicket(result.ticket);
-  }catch(e){toast(e.message,'red');await loadData();buildPOS();}
+  }catch(e){toast(e.message,'red');}
   finally{if(button)button.disabled=!cashSession;}
 }
 
 /* Tickets en attente : conservés sur ce poste pour l'utilisateur connecté. */
-const heldKey=()=>'kinta_pos_attente_'+(CU?.username||'');
+const heldKey=()=>'kinta_pos_attente_'+(CU?.id||'');
 function readHeld(){try{return JSON.parse(localStorage.getItem(heldKey())||'[]');}catch(_){return [];}}
 function writeHeld(list){try{localStorage.setItem(heldKey(),JSON.stringify(list));}catch(_){toast('Impossible de conserver le ticket sur ce poste','red');}updateHeldCount();}
 function updateHeldCount(){const n=readHeld().length,b=g('kp-held-cnt');if(b){b.hidden=!n;b.textContent=String(n);}}
@@ -1125,6 +1143,7 @@ function ensureSaleProductOptions(){
   list.replaceChildren(...db.produits.map(p=>{const option=document.createElement('option');option.value=p.nom;option.label=`${p.ref||p.id} · ${money(p.pv)} · Stock ${p.stk}`;return option;}));
 }
 function openSaleModal(){
+  if(CU?.role!=='admin'){nav('caisse');return;}
   ensureSaleProductOptions();popCli('f-cli');setDates();openM('m-facture');
   if(!g('f-lignes')?.children.length)addLigne('f-lignes','f-tot');
 }
@@ -1150,7 +1169,7 @@ function addLigne(cid,tid){
 }
 function calcLT(cid,tid){
   let tot=0;g(cid).querySelectorAll('div[id]').forEach(row=>{const ins=row.querySelectorAll('input');const sub=(parseFloat(ins[1]?.value)||0)*toBase(parseFloat(ins[2]?.value)||0);tot+=sub;const sp=row.querySelector('[id$="-t"]');if(sp)sp.textContent=amt(sub);});
-  const tva=db.settings.tva||15;const displayed=cid==='f-lignes'?roundMoney(tot*(1+tva/100)):tot;const el=g(tid);if(el)el.textContent=money(displayed);return tot;
+  const tva=db.settings.tva??18;const displayed=cid==='f-lignes'?roundMoney(tot*(1+tva/100)):tot;const el=g(tid);if(el)el.textContent=money(displayed);return tot;
 }
 function getLignes(cid,tid){const rows=[];g(cid).querySelectorAll('div[id]').forEach(row=>{const ins=row.querySelectorAll('input');const d=ins[0]?.value.trim(),q=parseFloat(ins[1]?.value)||0,pu=toBase(parseFloat(ins[2]?.value)||0);if(d)rows.push({d,q,pu,t:q*pu,productId:row.dataset.productId||''});});return rows;}
 function clearLignes(cid,tid){g(cid)?.querySelectorAll('div[id]').forEach(r=>r.remove());const el=g(tid);if(el)el.textContent=money(0);if(lc[cid])lc[cid]=0;}
@@ -1242,10 +1261,10 @@ async function renderControle(){
     if(sessions)sessions.innerHTML=`<tr><td colspan="8" class="control-no-data">${e.message}</td></tr>`;
   }
   await renderCommerceSupportRequests();
-  controlAuditRows=[
-    ...(db.mouvements||[]).map(x=>({date:x.date,user:CU?.label||'admin',action:x.lib||'Mouvement de caisse',target:'Trésorerie',details:`${x.type==='in'?'Entrée':x.type==='out'?'Sortie':'Transfert'} · ${money(Number(x.montant)||0)}`})),
-    ...(db.journal||[]).map(x=>({date:x.date,user:CU?.label||'admin',action:x.lib||'Écriture comptable',target:'Comptabilité',details:x.piece||x.id||'—'}))
-  ].sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,50);
+  try{
+    const result=await apiCall('GET','/audit');
+    controlAuditRows=result.entries.map(x=>({date:x.created_at,user:x.utilisateur||'Non renseigné',action:x.action,target:'Serveur',details:x.details||''}));
+  }catch(e){controlAuditRows=[];toast(e.message,'red');}
   sg('ctrl-total',String(controlAuditRows.length));
   renderControlLog(controlAuditRows);
 }
@@ -1271,7 +1290,7 @@ function exportControlStock(){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='kinta-stock-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),0);toast('Stock exporté','green');
 }
 function markControlBackup(){localStorage.setItem('kinta_last_backup',new Date().toISOString());}
-function saveControlNow(){saveAll();markControlBackup();renderControle();toast('Données sauvegardées','green');}
+async function saveControlNow(){if(await persistServer()){markControlBackup();renderControle();toast('Données sauvegardées','green');}}
 function exportControlBackup(){markControlBackup();exportData();renderControle();}
 function restoreControlBackup(input){
   const file=input.files&&input.files[0];if(!file)return;
@@ -1871,16 +1890,13 @@ function renderComptabilite(){
   // Bilan
   const treso=db.mouvements.filter(m=>m.type==='in').reduce((a,m)=>a+m.montant,0)-db.mouvements.filter(m=>m.type==='out').reduce((a,m)=>a+m.montant,0);
   const stk=db.produits.reduce((a,p)=>a+p.stk*p.pa,0);
-  const creances=db.factures.filter(f=>f.statut!=='Payée').reduce((a,f)=>a+f.montant,0);
+  const creances=db.clients.reduce((sum,c)=>sum+Number(c.solde||0),0);
   const actif=treso+stk+creances;
   sg('bilan-tresorerie',money(treso));sg('bilan-stock',money(stk));sg('bilan-creances',money(creances));sg('bilan-actif-total',money(actif));
-  sg('bilan-resultat',money(net));sg('bilan-dettes','—');sg('bilan-tva-p',money(tva));sg('bilan-passif-total',money(1000000+net));
+  const debts=(db.achats||[]).reduce((sum,a)=>sum+Math.max(0,Number(a.total||0)-Number(a.paye||0)),0);
+  sg('bilan-resultat',money(net));sg('bilan-dettes',money(debts));sg('bilan-tva-p',money(tva));sg('bilan-passif-total','À rapprocher');
   // Journal
-  const allEcr=[
-    ...db.factures.filter(f=>f.statut==='Payée').map(f=>({date:f.date,lib:f.num+' — '+f.client,compte:'70',type:'credit',montant:f.montant})),
-    ...db.depenses.map(d=>({date:d.date,lib:d.lib,compte:'60/62',type:'debit',montant:d.montant})),
-    ...db.journal,
-  ].sort((a,b)=>b.date.localeCompare(a.date));
+  const allEcr=buildAllEcritures();
   g('t-journal').innerHTML=allEcr.slice(0,15).map((e,i)=>`<tr>
     <td class="mono">${esc(fmtDate(e.date))}</td><td class="bold">${esc(e.lib)}</td>
     <td><span class="badge b-gray">${esc(e.compte)}</span></td>
@@ -1891,7 +1907,7 @@ function renderComptabilite(){
 
 function saveEcriture(){
   const lib=gv('ecr-lib').trim(),mont=parseFloat(gv('ecr-montant'))||0;
-  if(!lib||!mont){toast('Libellé et montant requis','red');return;}
+  if(!lib||!Number.isFinite(mont)||mont<=0){toast('Libellé et montant positif requis','red');return;}
   db.journal.unshift({id:'ECR'+uid(),date:gv('ecr-date')||today(),lib,piece:gv('ecr-piece'),compte:gv('ecr-compte'),type:gv('ecr-type'),montant:mont});
   renderComptabilite();closeM('m-ecriture');saveAll();toast('Écriture enregistrée','green');
   ['ecr-lib','ecr-piece','ecr-montant'].forEach(id=>{const e=g(id);if(e)e.value='';});
@@ -2240,24 +2256,22 @@ function switchComptaTab(tab){
 function buildAllEcritures(){
   const ecr=[];
   // Ventes
-  db.factures.filter(f=>f.statut==='Payée').forEach(f=>{
-    ecr.push({date:f.date,lib:f.num+' — '+f.client,compte:'70',intitule:'Ventes',type:'credit',montant:f.montant});
-    ecr.push({date:f.date,lib:f.num+' — caisse',compte:'57',intitule:'Caisse',type:'debit',montant:f.montant});
-    const tva=Math.round(f.montant*0.18/1.18);
+  db.factures.filter(f=>['Payée','À crédit'].includes(f.statut)).forEach(f=>{
+    const rate=Number(f.tva??db.settings.tva??18)/100;
+    const tva=Math.round(f.montant*rate/(1+rate));
+    const account=f.mode==='Crédit'?'41':f.mode?.includes('Mobile')?'58':/banque|virement|carte/i.test(f.mode||'')?'52':'57';
+    ecr.push({date:f.date,lib:f.num+' — '+f.client,compte:'70',intitule:'Ventes',type:'credit',montant:f.montant-tva});
+    ecr.push({date:f.date,lib:f.num+' — encaissement ou créance',compte:account,type:'debit',montant:f.montant});
     ecr.push({date:f.date,lib:'TVA — '+f.num,compte:'44c',intitule:'TVA collectée',type:'credit',montant:tva});
   });
   // Achats
   db.depenses.forEach(d=>{
+    if(d.cat==='Achat de stock'&&(db.achats||[]).some(a=>d.lib==='Achat de stock — '+a.facture))return;
     const cpt=d.cat==='Achat de stock'?'60':d.cat==='Loyer'?'62':d.cat==='Transport'?'63':d.cat==='Salaires'?'64':'61';
     ecr.push({date:d.date,lib:d.lib,compte:cpt,intitule:d.cat,type:'debit',montant:d.montant});
     ecr.push({date:d.date,lib:d.lib+' — caisse',compte:'57',intitule:'Caisse',type:'credit',montant:d.montant});
   });
-  // Salaires
-  db.employes.forEach(e=>{
-    ecr.push({date:today(),lib:'Salaire — '+e.prenom+' '+e.nom,compte:'64',intitule:'Charges de personnel',type:'debit',montant:e.salaire});
-    const cnss=Math.round(e.salaire*0.165);
-    ecr.push({date:today(),lib:'CNSS — '+e.prenom+' '+e.nom,compte:'43',intitule:'CNSS',type:'debit',montant:cnss});
-  });
+  // Salaries are recorded when a payroll expense or journal entry is posted.
   // Manual entries
   (db.journal||[]).forEach(e=>ecr.push(e));
   return ecr.sort((a,b)=>b.date.localeCompare(a.date));
@@ -2326,7 +2340,7 @@ function renderGrandLivre(){
 
 function renderTVA(){
   const ca=db.factures.filter(f=>f.statut==='Payée').reduce((a,f)=>a+f.montant,0);
-  const tvaRate=db.settings.tva||15;
+  const tvaRate=db.settings.tva??18;
   const tvaC=Math.round(ca*tvaRate/100/(1+tvaRate/100));
   const achats=db.depenses.filter(d=>d.cat==='Achat de stock').reduce((a,d)=>a+d.montant,0);
   const tvaD=Math.round(achats*tvaRate/100/(1+tvaRate/100));
@@ -2366,7 +2380,7 @@ window.genReport = function(type){
   }
   if(type==='tva'){
     const ca=db.factures.filter(f=>f.statut==='Payée').reduce((a,f)=>a+f.montant,0);
-    const tvaRate=db.settings.tva||15;
+    const tvaRate=db.settings.tva??18;
     const tvaC=Math.round(ca*tvaRate/100/(1+tvaRate/100));
     const achats=db.depenses.filter(d=>d.cat==='Achat de stock').reduce((a,d)=>a+d.montant,0);
     const tvaD=Math.round(achats*tvaRate/100/(1+tvaRate/100));
@@ -2486,21 +2500,57 @@ const SIDEBAR_KEY='kinta_menu_reduit';
 function setSidebarCollapsed(collapsed){
   document.body.classList.toggle('sidebar-collapsed',collapsed);
   const b=document.querySelector('.sb-collapse');
-  if(b){const label=collapsed?'Agrandir le menu':'Réduire le menu';b.title=label;b.setAttribute('aria-label',label);}
+  if(b){const label=collapsed?'Agrandir le menu':'Réduire le menu';b.title=label;b.setAttribute('aria-label',label);b.setAttribute('aria-expanded',String(!collapsed));}
+  document.querySelector('.sb-logo')?.setAttribute('aria-expanded',String(!collapsed));
+  document.getElementById('sidebar-tooltip')?.classList.remove('visible');
   try{localStorage.setItem(SIDEBAR_KEY,collapsed?'1':'0');}catch(_){}
 }
 function toggleSidebar(){
   if(window.innerWidth<=900){toggleMobileMenu();return;}
   setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'));
 }
-// Infobulles des entrées du menu, utiles quand seules les icônes sont visibles.
-document.querySelectorAll('.sb-item').forEach(item=>{if(!item.title)item.title=item.textContent.replace(/\s+/g,' ').replace(/\s\d+$/,'').trim();});
+// The tooltip is outside the scrolling sidebar so it cannot be clipped.
+const sidebarTooltip=document.createElement('div');
+sidebarTooltip.id='sidebar-tooltip';
+sidebarTooltip.className='sidebar-tooltip';
+sidebarTooltip.setAttribute('role','tooltip');
+document.body.appendChild(sidebarTooltip);
+function hideSidebarTooltip(){sidebarTooltip.classList.remove('visible');}
+document.querySelectorAll('.sb-item').forEach(item=>{
+  const label=item.textContent.replace(/\s+/g,' ').replace(/\s\d+$/,'').trim();
+  item.removeAttribute('title');
+  item.setAttribute('aria-label',label);
+  item.setAttribute('role','button');
+  item.tabIndex=0;
+  const show=()=>{
+    if(window.innerWidth<=900||!document.body.classList.contains('sidebar-collapsed'))return;
+    const rect=item.getBoundingClientRect();
+    sidebarTooltip.textContent=label;
+    sidebarTooltip.style.left=(rect.right+14)+'px';
+    sidebarTooltip.style.top=Math.max(24,Math.min(window.innerHeight-24,rect.top+rect.height/2))+'px';
+    sidebarTooltip.classList.add('visible');
+  };
+  item.addEventListener('mouseenter',show);
+  item.addEventListener('mouseleave',hideSidebarTooltip);
+  item.addEventListener('focus',show);
+  item.addEventListener('blur',hideSidebarTooltip);
+  item.addEventListener('click',hideSidebarTooltip);
+  item.addEventListener('keydown',event=>{
+    if(event.key==='Enter'||event.key===' '){event.preventDefault();item.click();}
+    if(event.key==='Escape')hideSidebarTooltip();
+  });
+});
+document.querySelector('.sidebar')?.addEventListener('scroll',hideSidebarTooltip,{passive:true});
+window.addEventListener('resize',hideSidebarTooltip);
 try{if(localStorage.getItem(SIDEBAR_KEY)==='1')setSidebarCollapsed(true);}catch(_){}
 async function refreshApp(){
   const button=document.querySelector('[onclick="refreshApp()"]');
   if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
-  try{await persistServer();location.reload();}
-  catch(_){location.reload();}
+  try{
+    if(await persistServer())location.reload();
+    else confirmDo('Exporter les modifications locales et recharger les données du serveur ?',()=>{exportData();setTimeout(()=>location.reload(),300);});
+  }
+  finally{if(button){button.disabled=false;button.removeAttribute('aria-busy');}}
 }
 function togglePasswordVisibility(){
   const input=g('ap'),button=document.querySelector('.password-toggle');if(!input||!button)return;
@@ -2687,20 +2737,22 @@ function refuserConge(i){db.conges[i].statut='Refusé';renderConges();saveAll();
    ANNULATION DE VENTE
 ════════════════════════════════════════════ */
 function annulerVente(i){
+  if(CU?.role!=='admin')return;
   confirmDo('Annuler cette vente ? Le stock sera remis à jour si possible.', ()=>{
     const f=db.factures[i];
     if(f.statut==='Annulée')return;
+    if(f.sessionId&&f.statut==='Payée'){toast('Utilisez le module Retours pour rembourser un ticket de caisse','amber');return;}
     const ancien=f.statut;
     if(f.mode==='Crédit'){toast('Les ventes à crédit doivent être régularisées via les règlements clients','amber');return;}
     f.statut='Annulée';
     // Remettre en stock les lignes
-    (f.lignes||[]).forEach(l=>{
-      const p=db.produits.find(x=>x.nom===(l.d||l.desc));
+    if(f.stockDebited||f.sessionId)(f.lignes||[]).forEach(l=>{
+      const p=db.produits.find(x=>x.id===l.productId||x.nom===(l.d||l.desc));
       if(p) p.stk+=(l.q||l.qte||0);
     });
     // Si était payée → créer avoir en sortie tréso
     if(ancien==='Payée'){
-      db.mouvements.unshift({id:'MV'+uid(),date:today(),lib:'Avoir — annulation '+f.num,type:'out',montant:f.montant,mode:'Espèces'});
+      db.mouvements.unshift({id:'MV'+uid(),date:today(),lib:'Avoir — annulation '+f.num,type:'out',montant:f.montant,mode:f.mode||'Espèces',user:CU.label});
     }
     renderVentes();renderStock();updateKPIs();updateAlerts();saveAll();
     toast('Vente '+f.num+' annulée — stock remis à jour','amber');
@@ -2785,11 +2837,13 @@ window.renderCli=function(){
 };
 
 function openTreasuryOperation(kind,i=-1){
-  _editingMouvement=i;const m=i>=0?db.mouvements[i]:null;openM('m-mouv');
+  const m=i>=0?db.mouvements[i]:null;
+  if(m?.mobileReference){toast('Ce mouvement Mobile Money est synchronisé et verrouillé','amber');return;}
+  _editingMouvement=i;openM('m-mouv');
   setMvT(kind==='out'?'out':kind==='transfer'?'transfer':m?.type||'in');
   g('mv-date').value=m?.date||today();g('mv-mont').value=m?toInput(m.montant):'';g('mv-lib').value=m?.lib||(kind==='transfer'?'Transfert entre comptes':'');g('mv-mode').value=m?.mode||'Espèces';
   g('mv-account').value=m?.account||treasuryAccountFromMode(m?.mode);
-  g('mv-source').value=m?.sourceAccount||'caisse';g('mv-destination').value=m?.destinationAccount||'mobile';
+  g('mv-source').value=m?.sourceAccount||'caisse';g('mv-destination').value=m?.destinationAccount||'mtn';
   const title=g('m-mouv')?.querySelector('.modal-title');if(title)title.textContent=i>=0?'Modifier l’opération':kind==='transfer'?'Nouveau transfert':'Nouvelle opération';
 }
 window.setMvT=function(t){
@@ -2811,26 +2865,30 @@ window.saveMouv=function(){
   if(_editingMouvement>=0)db.mouvements[_editingMouvement]=data;else db.mouvements.unshift(data);
   _editingMouvement=-1;saveAll();renderTreso();closeM('m-mouv');['mv-lib','mv-mont'].forEach(id=>g(id).value='');toast('Opération enregistrée','green');
 };
-function deleteMouvement(i){confirmDo('Supprimer cette opération ?',()=>{db.mouvements.splice(i,1);saveAll();renderTreso();toast('Opération supprimée','amber');});}
+function deleteMouvement(i){
+  if(db.mouvements[i]?.mobileReference){toast('Ce mouvement Mobile Money est synchronisé et verrouillé','amber');return;}
+  confirmDo('Supprimer cette opération ?',()=>{db.mouvements.splice(i,1);saveAll();renderTreso();toast('Opération supprimée','amber');});
+}
 
-function treasuryAccountFromMode(mode){const value=String(mode||'').toLowerCase();return value.includes('mobile')?'mobile':value.includes('virement')||value.includes('banque')?'banque':'caisse';}
+function treasuryAccountFromMode(mode){const value=String(mode||'').toLowerCase();return value.includes('airtel')?'airtel':value.includes('mtn')?'mtn':value.includes('mobile')?'mobile':value.includes('virement')||value.includes('banque')?'banque':'caisse';}
 function syncTreasuryAccountFromMode(){if(g('mv-account'))g('mv-account').value=treasuryAccountFromMode(gv('mv-mode'));}
-function treasuryAccountLabel(account){return account==='mobile'?'Mobile Money':account==='banque'?'Banque':'Caisse principale';}
+function treasuryAccountLabel(account){return ({mobile:'Mobile Money à reclasser',mtn:'MTN Mobile Money',airtel:'Airtel Money',banque:'Banque',caisse:'Caisse principale'})[account]||'Compte inconnu';}
 function treasuryMovementAccounts(m){
   if(m.type==='transfer'){
     let source=m.sourceAccount,destination=m.destinationAccount;
     if(!source||!destination){const text=String(m.lib||'').toLowerCase();source='caisse';destination=text.includes('banque')?'banque':'mobile';}
     return {source,destination};
   }
-  return {account:m.account||treasuryAccountFromMode(m.mode)};
+  const inferred=treasuryAccountFromMode(m.mode);
+  return {account:m.account==='mobile'&&['mtn','airtel'].includes(inferred)?inferred:m.account||inferred};
 }
 function treasuryBalances(excludeIndex=-1){
-  const balances={caisse:0,mobile:0,banque:0};
+  const balances={caisse:0,mobile:0,mtn:0,airtel:0,banque:0};
   db.mouvements.forEach((m,i)=>{if(i===excludeIndex)return;const amount=Number(m.montant)||0,a=treasuryMovementAccounts(m);
-    if(m.type==='in')balances[a.account]+=amount;else if(m.type==='out')balances[a.account]-=amount;else if(m.type==='transfer'){balances[a.source]-=amount;balances[a.destination]+=amount;}
+    if(m.type==='in')balances[a.account]=(balances[a.account]||0)+amount;else if(m.type==='out')balances[a.account]=(balances[a.account]||0)-amount;else if(m.type==='transfer'){balances[a.source]=(balances[a.source]||0)-amount;balances[a.destination]=(balances[a.destination]||0)+amount;}
   });return balances;
 }
-function openTreasuryOptions(){const b=treasuryBalances();g('treso-options-balances').innerHTML=`<span>${icon('wallet')}</span><span><strong>Caisse :</strong> ${money(b.caisse)}<br><strong>Mobile Money :</strong> ${money(b.mobile)}<br><strong>Banque :</strong> ${money(b.banque)}</span>`;openM('m-treso-options');}
+function openTreasuryOptions(){const b=treasuryBalances();g('treso-options-balances').innerHTML=`<span>${icon('wallet')}</span><span>${Object.entries(b).filter(([key,value])=>key!=='mobile'||value!==0).map(([key,value])=>'<strong>'+treasuryAccountLabel(key)+' :</strong> '+money(value)).join('<br>')}</span>`;openM('m-treso-options');}
 
 async function closeManagedCash(id){
   try{
@@ -2856,12 +2914,12 @@ function accountTransactions(account){
   }).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 }
 function openAccountHistory(account){
-  if(!['caisse','mobile','banque'].includes(account))return;
+  if(!['caisse','mobile','mtn','airtel','banque'].includes(account))return;
   let modal=g('m-account-history');
   if(!modal){modal=document.createElement('div');modal.id='m-account-history';modal.className='modal-overlay';modal.innerHTML='<div class="modal" style="max-width:850px"><div class="modal-hdr"><div class="modal-title" id="account-history-title"></div><button class="modal-close" onclick="closeM(\'m-account-history\')">×</button></div><div id="account-history-content"></div></div>';document.body.appendChild(modal);}
   sg('account-history-title','Historique — '+treasuryAccountLabel(account));
   const rows=accountTransactions(account).map(m=>[esc(fmtDate(m.date)),esc(m.lib),`<span style="color:${m.type==='in'?'#16a34a':'#ef4444'}">${m.type==='in'?'Entrée':'Sortie'}</span>`,money(m.montant),esc(m.mode||'—')]);
-  g('account-history-content').innerHTML=`<p>Solde actuel : <strong class="${treasuryBalances()[account]<0?'amount-neg':''}">${money(treasuryBalances()[account])}</strong></p><div style="max-height:60vh;overflow:auto">${rows.length?buildExportTable(['Date','Description','Type','Montant','Mode'],rows):'<p>Aucune transaction sur ce compte.</p>'}</div>`;
+  g('account-history-content').innerHTML=`<p>Solde comptable : <strong class="${treasuryBalances()[account]<0?'amount-neg':''}">${money(treasuryBalances()[account])}</strong></p><div style="max-height:60vh;overflow:auto">${rows.length?buildExportTable(['Date','Description','Type','Montant','Mode'],rows):'<p>Aucune transaction sur ce compte.</p>'}</div>`;
   openM('m-account-history');
 }
 function downloadTreasuryExcel(){
@@ -2875,13 +2933,15 @@ function downloadTreasuryExcel(){
 
 window.renderTreso=function(){
   const month=today().slice(0,7),monthly=db.mouvements.filter(m=>String(m.date||'').startsWith(month));
-  const enc=monthly.filter(m=>m.type==='in').reduce((a,m)=>a+Number(m.montant||0),0),dec=monthly.filter(m=>m.type==='out').reduce((a,m)=>a+Number(m.montant||0),0),balances=treasuryBalances(),sol=balances.caisse+balances.mobile+balances.banque;
+  const enc=monthly.filter(m=>m.type==='in').reduce((a,m)=>a+Number(m.montant||0),0),dec=monthly.filter(m=>m.type==='out').reduce((a,m)=>a+Number(m.montant||0),0),balances=treasuryBalances(),sol=Object.values(balances).reduce((sum,value)=>sum+value,0);
   // Un solde négatif s'affiche toujours en rouge ; « Solde actuel » du résumé reste vert seulement s'il est positif ou nul.
   const setBalance=(id,value,greenIfPositive=false)=>{sg(id,money(value));const el=g(id);if(el){el.classList.toggle('amount-neg',value<0);el.classList.toggle('amount-pos',greenIfPositive&&value>=0);}};
   setBalance('tr-solde',sol);setBalance('tr-dispo',sol);setBalance('tr-solde2',sol,true);
   ['tr-enc','tr-enc2','tr-total-enc'].forEach(id=>sg(id,money(enc)));['tr-dec','tr-dec2','tr-total-dec'].forEach(id=>sg(id,money(dec)));
   sg('tr-creances',money(db.clients.reduce((total,c)=>total+Number(c.solde||0),0)));
-  setBalance('cpt-caisse',balances.caisse);setBalance('cpt-mobile',balances.mobile);setBalance('cpt-banque',balances.banque);
+  setBalance('cpt-caisse',balances.caisse);setBalance('cpt-mobile',balances.mobile);setBalance('cpt-mtn',balances.mtn);setBalance('cpt-airtel',balances.airtel);setBalance('cpt-banque',balances.banque);
+  if(g('legacy-mobile-wallet'))g('legacy-mobile-wallet').hidden=!accountTransactions('mobile').length;
+  if(typeof renderMobileWalletCards==='function')renderMobileWalletCards();
   const cashWarning=g('cpt-caisse-warning');if(cashWarning)cashWarning.hidden=balances.caisse>=0;
   setBalance('tr-opening',sol-enc+dec);sg('tr-month-title','Résumé du mois ('+appNow().toLocaleDateString(LOCALE,{month:'long',year:'numeric'})+')');sg('tr-updated','Mis à jour à '+appNow().toLocaleTimeString(LOCALE,{hour:'2-digit',minute:'2-digit'}));
   const tb=g('t-treso');if(tb)tb.innerHTML=db.mouvements.map((m,i)=>{const a=treasuryMovementAccounts(m),account=m.type==='transfer'?treasuryAccountLabel(a.source)+' → '+treasuryAccountLabel(a.destination):treasuryAccountLabel(a.account);return `<tr><td class="mono">${esc(fmtDate(m.date))}</td><td class="bold">${esc(m.lib)}</td><td><span class="badge ${m.type==='in'?'b-green':m.type==='out'?'b-red':'b-blue'}">${m.type==='in'?'Entrée':m.type==='out'?'Sortie':'Transfert'}</span></td><td>${account}</td><td>${m.type==='transfer'?'Compte interne':'Opération'}</td><td class="mono" style="font-weight:600;color:${m.type==='in'?'#16a34a':m.type==='out'?'#ef4444':'#3b82f6'}">${m.type==='in'?'+':m.type==='out'?'-':'↔ '}${money(m.montant)}</td><td>${esc(m.mode||'Espèces')}</td><td><div style="display:flex;gap:5px"><button class="btn btn-outline btn-xs" onclick="openTreasuryOperation('${m.type}',${i})">Modifier</button><button class="btn btn-danger btn-xs" onclick="deleteMouvement(${i})">×</button></div></td></tr>`;}).join('')||emptyR(8,'Aucune opération');
@@ -2904,8 +2964,8 @@ function reportMetrics(from,to){
 function salesMetrics(factures){
   const paid=factures.filter(f=>f.statut==='Payée');
   const total=factures.reduce((sum,f)=>sum+Number(f.montant||0),0),enc=paid.reduce((sum,f)=>sum+Number(f.montant||0),0);let cout=0;
-  factures.forEach(f=>(f.lignes||[]).forEach(l=>{const p=db.produits.find(x=>x.id===l.productId||x.nom===(l.d||l.desc));cout+=Number(p?.pa||0)*Number(l.q||l.qte||0);}));
-  return {factures,total,enc,benef:Math.max(0,total-cout),count:factures.length,panier:factures.length?Math.round(total/factures.length):0};
+  factures.forEach(f=>(f.lignes||[]).forEach(l=>{const p=db.produits.find(x=>x.id===l.productId||x.nom===(l.d||l.desc));cout+=Number(l.unitCost??p?.pa??0)*Number(l.q||l.qte||0);}));
+  return {factures,total,enc,benef:total-cout,count:factures.length,panier:factures.length?Math.round(total/factures.length):0};
 }
 function previousReportBounds(from,to){const duration=to.getTime()-from.getTime()+1,previousTo=new Date(from.getTime()-1),previousFrom=new Date(previousTo.getTime()-duration+1);return [previousFrom,previousTo];}
 function reportPeriodLabel(from,to){return from.toLocaleDateString(LOCALE)+' – '+to.toLocaleDateString(LOCALE);}

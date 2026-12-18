@@ -5,9 +5,20 @@ const { v4: uuidv4 } = require('uuid');
 const bcrypt = require('bcryptjs');
 const { run, get, all, transaction } = require('../../database/schema');
 const { authMiddleware, adminOnly, notVendeur, accountingOnly } = require('../middleware/auth');
+const mobileMoney = require('./mobile-money');
 
 const router = express.Router();
 router.use(authMiddleware);
+// Legacy CRUD routes are currently managed by the shop administrator.
+router.use((req,res,next)=>{
+  const resource=req.path.split('/')[1];
+  if(['clients','produits','fournisseurs','ventes','mouvements','depenses','employes','conges','retours','commandes','achats','journal','dashboard'].includes(resource)){
+    if(req.user.role==='admin')return next();
+    if(req.user.role==='comptable'&&resource==='journal')return next();
+    return res.status(403).json({error:'Accès réservé au gérant'});
+  }
+  next();
+});
 
 const appNow = req => {
   if(process.env.ALLOW_TEST_CLOCK !== 'true' || !req?.user?.boutiqueId)return new Date();
@@ -15,6 +26,7 @@ const appNow = req => {
   return new Date(Date.now()+(Number.isFinite(offset)?offset:0));
 };
 const today = req => appNow(req).toISOString().split('T')[0];
+router.use('/mobile-money', mobileMoney.createRouter(appNow));
 const canOperateCashRegister = (req, res, next) => {
   if (!['admin','caissier'].includes(req.user.role)) return res.status(403).json({ error: 'Accès réservé à la caisse' });
   next();
@@ -70,52 +82,74 @@ router.patch('/assistance-demandes/:id',adminOnly,(req,res)=>{
 router.post('/caisse/ouvrir', canOperateCashRegister, (req,res)=>{
   const existing=get("SELECT id FROM caisse_sessions WHERE boutique_id=? AND utilisateur_id=? AND statut='ouverte'",[req.user.boutiqueId,req.user.id]);
   if(existing)return res.status(409).json({error:'Une session de caisse est déjà ouverte'});
-  const fonds=Math.max(0,Number(req.body.fonds_initial)||0),id=uuidv4();
+  const fonds=Number(req.body.fonds_initial??0),id=uuidv4();
+  if(!Number.isFinite(fonds)||fonds<0)return res.status(400).json({error:'Fonds de caisse invalide'});
   run('INSERT INTO caisse_sessions (id,boutique_id,utilisateur_id,utilisateur_nom,fonds_initial,ouverte_le) VALUES (?,?,?,?,?,?)',[id,req.user.boutiqueId,req.user.id,req.user.nom||req.user.login,fonds,appNow(req).toISOString()]);
   res.json({success:true,session:get('SELECT * FROM caisse_sessions WHERE id=?',[id])});
 });
 router.post('/caisse/ventes', canOperateCashRegister, (req,res)=>{
+  const requestId=req.body.request_id;
+  if(requestId!==undefined&&(typeof requestId!=='string'||!requestId||requestId.length>100))
+    return res.status(400).json({error:'Identifiant de vente invalide'});
+  const payload=JSON.stringify(req.body);
+  const prior=requestId&&get('SELECT payload,ticket FROM caisse_requetes WHERE boutique_id=? AND utilisateur_id=? AND request_id=?',[req.user.boutiqueId,req.user.id,requestId]);
+  if(prior){
+    if(prior.payload!==payload)return res.status(409).json({error:'Identifiant déjà utilisé pour une autre vente'});
+    const ticket=JSON.parse(prior.ticket);
+    const row=get('SELECT data,version FROM app_state WHERE boutique_id=?',[req.user.boutiqueId]);
+    return res.json({success:true,ticket:visibleTicket(ticket,req.user.role),session:get('SELECT * FROM caisse_sessions WHERE id=?',[ticket.sessionId]),state:visibleState(JSON.parse(row.data),req.user.role),version:row.version});
+  }
   const session=get("SELECT * FROM caisse_sessions WHERE boutique_id=? AND utilisateur_id=? AND statut='ouverte'",[req.user.boutiqueId,req.user.id]);
   if(!session)return res.status(409).json({error:'Ouvrez la caisse avant d’encaisser'});
   const state=readAppState(req.user.boutiqueId);
   if(!state)return res.status(409).json({error:'Données de la boutique non initialisées'});
   const lignes=Array.isArray(req.body.lignes)?req.body.lignes:[];
   const rawRemise=finiteNumber(req.body.remise ?? 0),mode=req.body.mode||'Espèces';
-  if(!['Espèces','Mobile Money','Crédit'].includes(mode))return res.status(400).json({error:'Mode de paiement invalide'});
+  if(!['Espèces','Mobile Money','Mobile Money (MTN)','Mobile Money (Airtel)','Crédit'].includes(mode))return res.status(400).json({error:'Mode de paiement invalide'});
   const client=(state.clients||[]).find(c=>c.id===req.body.client_id);
   if(mode==='Crédit'&&!client)return res.status(400).json({error:'Sélectionnez un client pour la vente à crédit'});
   if(rawRemise===null||rawRemise<0)return res.status(400).json({error:'Remise invalide'});
   const remise=rawRemise;
   if(!lignes.length)return res.status(400).json({error:'Panier vide'});
   let brut=0;
+  const quantities=new Map();
   for(const line of lignes){
     const product=(state.produits||[]).find(p=>p.id===line.produit_id),qty=finiteNumber(line.quantite);
     if(!product||qty===null||qty<=0||!Number.isInteger(qty)) return res.status(400).json({error:'Produit ou quantité invalide'});
-    if(Number(product.stk)<qty)return res.status(409).json({error:'Stock insuffisant pour '+product.nom});
+    const requested=(quantities.get(product.id)||0)+qty;
+    quantities.set(product.id,requested);
+    if(!Number.isFinite(Number(product.stk))||Number(product.stk)<requested)return res.status(409).json({error:'Stock insuffisant pour '+product.nom});
     const price=finiteNumber(product.pv);
     if(price===null||price<0)return res.status(409).json({error:'Prix invalide pour '+product.nom});
     brut+=price*qty;
   }
-  if(remise>brut)return res.status(400).json({error:'La remise ne peut pas dépasser le total'});
+  if(!Number.isFinite(brut)||remise>brut)return res.status(400).json({error:'Total ou remise invalide'});
   const montant=brut-remise,year=appNow(req).getUTCFullYear();
   if(mode==='Crédit'&&Number(client.credit)>0&&Number(client.solde||0)+montant>Number(client.credit))return res.status(409).json({error:'Plafond de crédit client dépassé'});
   const previous=all('SELECT numero FROM caisse_ventes WHERE boutique_id=? AND numero LIKE ?',[req.user.boutiqueId,`TK-${year}-%`])
     .reduce((max,row)=>Math.max(max,Number(String(row.numero).split('-').pop())||0),0);
-  const numero='TK-'+year+'-'+String(previous+1).padStart(5,'0'),id=uuidv4(),date=today(req);
+  const lastInvoice=(state.factures||[]).reduce((max,f)=>String(f.num).startsWith(`TK-${year}-`)?Math.max(max,Number(String(f.num).split('-').pop())||0):max,previous);
+  const numero='TK-'+year+'-'+String(lastInvoice+1).padStart(5,'0'),id=uuidv4(),date=today(req);
   transaction(()=>{
-    const ticketLines=lignes.map(line=>{const p=state.produits.find(x=>x.id===line.produit_id);p.stk=Number(p.stk)-Number(line.quantite);return {d:p.nom,q:Number(line.quantite),pu:Number(p.pv),t:Number(p.pv)*Number(line.quantite),productId:p.id};});
+    const ticketLines=lignes.map(line=>{const p=state.produits.find(x=>x.id===line.produit_id);p.stk=Number(p.stk)-Number(line.quantite);return {d:p.nom,q:Number(line.quantite),pu:Number(p.pv),t:Number(p.pv)*Number(line.quantite),productId:p.id,unitCost:Number(p.pa)||0};});
     state.factures=state.factures||[];state.mouvements=state.mouvements||[];
     const clientNom=client?.nom||cleanText(req.body.client_nom,120)||'Client comptant';
     state.factures.unshift({id,num:numero,client:clientNom,clientId:client?.id,date,ech:date,montant,remise,statut:mode==='Crédit'?'À crédit':'Payée',resteDu:mode==='Crédit'?montant:0,mode,lignes:ticketLines,caissier:req.user.nom||req.user.login,caissierId:req.user.id,sessionId:session.id});
     if(mode==='Crédit')client.solde=Number(client.solde||0)+montant;
     else state.mouvements.unshift({id:'MV'+uuidv4().slice(0,8),date,lib:'Vente caisse '+numero,type:'in',montant,mode,sessionId:session.id});
+    state.factures[0].tva=Number(state.settings?.tva ?? 18);
+    if(req.user.role==='caissier'){
+      state.admin_notifications=[{id:uuidv4(),type:'cashier_sale',createdAt:appNow(req).toISOString(),cashier:req.user.nom,invoice:numero,client:clientNom,amount:montant,read:false},...(state.admin_notifications||[])].slice(0,100);
+    }
+    if(requestId)run('INSERT INTO caisse_requetes (boutique_id,utilisateur_id,request_id,payload,ticket) VALUES (?,?,?,?,?)',[req.user.boutiqueId,req.user.id,requestId,payload,JSON.stringify(state.factures[0])]);
+    run('INSERT INTO audit_log (id,boutique_id,user_id,action,details) VALUES (?,?,?,?,?)',[uuidv4(),req.user.boutiqueId,req.user.id,'VENTE_CAISSE',JSON.stringify({numero,montant})]);
     run('UPDATE app_state SET data=?,updated_at=datetime(\'now\'),version=version+1 WHERE boutique_id=?',[JSON.stringify(state),req.user.boutiqueId]);
     run('INSERT INTO caisse_ventes (id,boutique_id,session_id,numero,montant,mode,remise,client_nom,lignes) VALUES (?,?,?,?,?,?,?,?,?)',[id,req.user.boutiqueId,session.id,numero,montant,mode,remise,clientNom,JSON.stringify(ticketLines)]);
     run(`UPDATE caisse_sessions SET total_ventes=total_ventes+?,nombre_ventes=nombre_ventes+1,
-      ventes_especes=ventes_especes+?,ventes_mobile=ventes_mobile+? WHERE id=?`,[montant,mode==='Espèces'?montant:0,mode==='Mobile Money'?montant:0,session.id]);
+      ventes_especes=ventes_especes+?,ventes_mobile=ventes_mobile+? WHERE id=?`,[montant,mode==='Espèces'?montant:0,mode.startsWith('Mobile Money')?montant:0,session.id]);
   });
   const version=Number(get('SELECT version FROM app_state WHERE boutique_id=?',[req.user.boutiqueId])?.version)||0;
-  res.json({success:true,ticket:state.factures[0],session:get('SELECT * FROM caisse_sessions WHERE id=?',[session.id]),state,version});
+  res.json({success:true,ticket:visibleTicket(state.factures[0],req.user.role),session:get('SELECT * FROM caisse_sessions WHERE id=?',[session.id]),state:visibleState(state,req.user.role),version});
 });
 router.post('/caisse/cloturer', canOperateCashRegister, (req,res)=>{
   const session=req.body.session_id
@@ -127,74 +161,66 @@ router.post('/caisse/cloturer', canOperateCashRegister, (req,res)=>{
   const theorique=Number(session.fonds_initial)+Number(session.ventes_especes),ecart=compte-theorique;
   const closedAt=appNow(req).toISOString();
   const report={numero:'Z-'+closedAt.replace(/\D/g,'').slice(0,14),session_id:session.id,caissier:session.utilisateur_nom,ouverte_le:session.ouverte_le,fermee_le:closedAt,fonds_initial:Number(session.fonds_initial),nombre_ventes:Number(session.nombre_ventes),total_ventes:Number(session.total_ventes),ventes_especes:Number(session.ventes_especes),ventes_mobile:Number(session.ventes_mobile),especes_theoriques:theorique,especes_comptees:compte,ecart};
-  run("UPDATE caisse_sessions SET statut='fermee',fermee_le=?,especes_theoriques=?,especes_comptees=?,ecart=?,rapport_z=? WHERE id=?",[closedAt,theorique,compte,ecart,JSON.stringify(report),session.id]);
-  run('INSERT INTO audit_log (id,boutique_id,user_id,action,details) VALUES (?,?,?,?,?)',[uuidv4(),req.user.boutiqueId,req.user.id,'CAISSE_CLOTURE',JSON.stringify({session_id:session.id,caissier:session.utilisateur_nom,ecart})]);
+  transaction(()=>{
+    run("UPDATE caisse_sessions SET statut='fermee',fermee_le=?,especes_theoriques=?,especes_comptees=?,ecart=?,rapport_z=? WHERE id=?",[closedAt,theorique,compte,ecart,JSON.stringify(report),session.id]);
+    run('INSERT INTO audit_log (id,boutique_id,user_id,action,details) VALUES (?,?,?,?,?)',[uuidv4(),req.user.boutiqueId,req.user.id,'CAISSE_CLOTURE',JSON.stringify({session_id:session.id,caissier:session.utilisateur_nom,ecart})]);
+  });
   res.json({success:true,rapport_z:report});
 });
 
 // État applicatif centralisé. Il conserve la compatibilité avec l'interface
 // historique tout en rendant les données partagées entre les appareils.
+function visibleTicket(ticket,role){
+  if(role==='admin'||role==='comptable')return ticket;
+  return {...ticket,lignes:(ticket.lignes||[]).map(({unitCost,...line})=>line)};
+}
+function visibleState(stored,role){
+  if(role==='admin')return stored;
+  const settings=stored.settings||{};
+  const publicSettings=Object.fromEntries(['nom','slogan','adresse','ville','tel','email','devise','tva','logo','mentions'].filter(key=>settings[key]!==undefined).map(key=>[key,settings[key]]));
+  const factures=(stored.factures||[]).map(ticket=>visibleTicket(ticket,role));
+  if(role==='comptable')return {settings:publicSettings,factures,mouvements:stored.mouvements||[],depenses:stored.depenses||[],journal:stored.journal||[],reglements_clients:stored.reglements_clients||[],achats:stored.achats||[],clients:(stored.clients||[]).map(({id,nom,solde})=>({id,nom,solde}))};
+  const produits=(stored.produits||[]).map(({id,nom,ref,bc,cat,scat,stk,min,pv,lot,exp})=>({id,nom,ref,bc,cat,scat,stk,min,pv,lot,exp}));
+  const clients=(stored.clients||[]).map(({id,nom,tel,ville,solde,type,credit})=>({id,nom,tel,ville,solde,type,credit}));
+  return {settings:publicSettings,produits,clients,factures,pos_day:stored.pos_day||{},...(role==='caissier'?{reglements_clients:stored.reglements_clients||[]}: {})};
+}
 router.get('/state', (req, res) => {
   const row = get('SELECT data, updated_at, version FROM app_state WHERE boutique_id = ?', [req.user.boutiqueId]);
   if (!row) return res.json({ state: null, updated_at: null, version: 0 });
   try {
     const stored = JSON.parse(row.data);
-    if (req.user.role === 'admin') return res.json({ state: stored, updated_at: row.updated_at, version: Number(row.version)||0 });
-    const settings = stored.settings || {};
-    const publicSettings = ['nom','slogan','adresse','ville','tel','email','devise','tva','logo','mentions']
-      .reduce((result, key) => { if (settings[key] !== undefined) result[key] = settings[key]; return result; }, {});
-    const products = (stored.produits || []).map(({ id,nom,ref,bc,cat,scat,stk,min,pv,lot,exp }) => ({ id,nom,ref,bc,cat,scat,stk,min,pv,lot,exp }));
-    const clients = (stored.clients || []).map(({ id,nom,tel,ville,solde,type,credit }) => ({ id,nom,tel,ville,solde,type,credit }));
-    if (req.user.role === 'comptable') {
-      return res.json({ state: {
-        settings:publicSettings,
-        factures:stored.factures||[], mouvements:stored.mouvements||[], depenses:stored.depenses||[],
-        journal:stored.journal||[], reglements_clients:stored.reglements_clients||[]
-      }, updated_at:row.updated_at, version:Number(row.version)||0 });
-    }
-    const shared = { settings:publicSettings, produits:products, clients, factures:stored.factures||[], pos_day:stored.pos_day||{} };
-    if (req.user.role === 'caissier') {
-      shared.mouvements = stored.mouvements || [];
-      shared.admin_notifications = stored.admin_notifications || [];
-      shared.reglements_clients = stored.reglements_clients || [];
-    }
-    if (req.user.role === 'vendeur') shared.mouvements = stored.mouvements || [];
-    res.json({ state: shared, updated_at: row.updated_at, version:Number(row.version)||0 });
+    return res.json({state:visibleState(stored,req.user.role),updated_at:row.updated_at,version:Number(row.version)||0});
   }
   catch (_) { res.status(500).json({ error: 'Sauvegarde serveur illisible' }); }
 });
 
-router.put('/state', notVendeur, (req, res) => {
+router.put('/state', accountingOnly, (req, res) => {
   let state = req.body && req.body.state;
   if (!state || typeof state !== 'object' || Array.isArray(state))
     return res.status(400).json({ error: 'État applicatif invalide' });
   const currentVersion=Number(get('SELECT version FROM app_state WHERE boutique_id=?',[req.user.boutiqueId])?.version)||0;
   const baseVersion=finiteNumber(req.body.base_version);
-  if(baseVersion!==null&&baseVersion!==currentVersion)
+  if(!Number.isInteger(req.body.base_version)||req.body.base_version<0)
+    return res.status(400).json({error:'Version de sauvegarde obligatoire'});
+  if(baseVersion!==currentVersion)
     return res.status(409).json({error:'Ces données ont été modifiées sur un autre appareil. Actualisez avant de réessayer.',code:'STATE_CONFLICT',version:currentVersion});
   if (req.user.role !== 'admin') {
     const currentRow = get('SELECT data FROM app_state WHERE boutique_id = ?', [req.user.boutiqueId]);
     let current = {};
     try { current = currentRow ? JSON.parse(currentRow.data) : {}; } catch (_) {}
-    const operationalKeys = req.user.role === 'comptable'
-      ? ['journal']
-      : ['factures','mouvements','pos_day','admin_notifications','reglements_clients'];
-    state = { ...current };
-    for (const key of operationalKeys) {
-      if (Object.prototype.hasOwnProperty.call(req.body.state, key)) state[key] = req.body.state[key];
-    }
-    // Le caissier peut faire évoluer le stock et le solde client au fil des
-    // ventes, sans pouvoir modifier le catalogue, les prix ou les identités.
-    if (Array.isArray(current.produits) && Array.isArray(req.body.state.produits)) {
-      const incoming = new Map(req.body.state.produits.map(item => [item.id, item]));
-      state.produits = current.produits.map(item => ({ ...item, stk: Number(incoming.get(item.id)?.stk ?? item.stk) }));
-    }
-    if (Array.isArray(current.clients) && Array.isArray(req.body.state.clients)) {
-      const incoming = new Map(req.body.state.clients.map(item => [item.id, item]));
-      state.clients = current.clients.map(item => ({ ...item, solde: Number(incoming.get(item.id)?.solde ?? item.solde) }));
-    }
+    state = { ...current, journal: req.body.state.journal ?? current.journal };
   }
   const payload = JSON.stringify(state);
+  for(const key of ['produits','clients','factures','mouvements','journal','depenses','achats','retours']){
+    if(state[key]!==undefined&&!Array.isArray(state[key]))return res.status(400).json({error:'Liste invalide : '+key});
+  }
+  if((state.produits||[]).some(p=>!p||!Number.isFinite(Number(p.stk))||Number(p.stk)<0||!Number.isFinite(Number(p.pv))||Number(p.pv)<0))
+    return res.status(400).json({error:'Stock ou prix invalide'});
+  const currentState=readAppState(req.user.boutiqueId)||{};
+  if(!mobileMoney.protectedMovementsUnchanged(req.user.boutiqueId,currentState,state))
+    return res.status(409).json({error:'Les mouvements Mobile Money rapprochés ne peuvent pas être modifiés ou supprimés'});
+  if(get('SELECT data FROM app_state WHERE boutique_id=?',[req.user.boutiqueId])?.data===payload)
+    return res.json({success:true,version:currentVersion});
   if (Buffer.byteLength(payload, 'utf8') > 8 * 1024 * 1024)
     return res.status(413).json({ error: 'Sauvegarde trop volumineuse' });
   const nextVersion=currentVersion+1;
@@ -214,6 +240,10 @@ router.get('/settings', adminOnly, (req, res) => {
   const users = all('SELECT id, login, role, nom, actif FROM utilisateurs WHERE boutique_id = ? AND actif = 1', [req.user.boutiqueId]);
   res.json({ boutique, users });
 });
+
+router.get('/audit',adminOnly,(req,res)=>{
+  res.json({entries:all('SELECT a.*,u.nom AS utilisateur FROM audit_log a LEFT JOIN utilisateurs u ON u.id=a.user_id WHERE a.boutique_id=? ORDER BY a.created_at DESC LIMIT 100',[req.user.boutiqueId])});
+});
 router.put('/settings', adminOnly, (req, res) => {
   const { nom, slogan, adresse, ville, tel, email, web, rccm, niu, tva, devise, couleur, logo, mentions } = req.body;
   run('UPDATE boutiques SET nom=?,slogan=?,adresse=?,ville=?,tel=?,email=?,web=?,rccm=?,niu=?,tva=?,devise=?,couleur=?,logo=?,mentions=? WHERE id=?',
@@ -224,8 +254,8 @@ router.put('/settings', adminOnly, (req, res) => {
 // Horloge simulée réservée aux instances explicitement dédiées aux tests.
 router.get('/test-clock', (req,res)=>{
   const enabled=process.env.ALLOW_TEST_CLOCK==='true';
-  const offset=enabled?Number(get('SELECT test_clock_offset_ms FROM boutiques WHERE id=?',[req.user.boutiqueId])?.test_clock_offset_ms):NaN;
-  res.json({enabled,active:enabled&&Number.isFinite(offset),now:appNow(req).toISOString()});
+  const offset=enabled?get('SELECT test_clock_offset_ms FROM boutiques WHERE id=?',[req.user.boutiqueId])?.test_clock_offset_ms:null;
+  res.json({enabled,active:enabled&&offset!=null&&Number.isFinite(Number(offset)),now:appNow(req).toISOString()});
 });
 router.put('/test-clock', adminOnly, (req,res)=>{
   if(process.env.ALLOW_TEST_CLOCK!=='true')return res.status(403).json({error:'Horloge de test désactivée sur ce serveur'});
@@ -566,6 +596,10 @@ router.post('/retours', notVendeur, (req, res) => {
   const montantCalcule=brut>0?Math.round(Number(vente.montant)*Number(line.t||0)/brut/Number(line.q)*qty):0;
   const montant=statut==='Remboursé'?montantCalcule:0,id=uuidv4(),date=today(req);
   const state=readAppState(req.user.boutiqueId);if(!state)return res.status(409).json({error:'Données de la boutique non initialisées'});
+  const original=(state.factures||[]).find(f=>f.id===vente.id||f.num===vente.numero);
+  if(!original||original.statut!=='Payée'||original.mode==='Crédit')
+    return res.status(409).json({error:'Le remboursement nécessite une vente encaissée hors crédit'});
+  const refundMode=original.mode||'Espèces';
   const retour={id:'R'+id.slice(0,8),date,ticket:vente.numero,vente_id:vente.id,nom:vente.client_nom||'Client comptant',produit:line.d,productId:line.productId||'',qty,type:'Client',statut,motif:motif||'',montant,notes:notes||''};
   transaction(() => {
     run('INSERT INTO retours (id,boutique_id,date,vente_id,ticket_ref,client_nom,produit_nom,quantite,type,statut,motif,montant,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -574,8 +608,8 @@ router.post('/retours', notVendeur, (req, res) => {
     state.mouvements=state.mouvements||[];
     if (statut === 'Remboursé' && montant > 0) {
       run('INSERT INTO mouvements (id,boutique_id,date,libelle,type,montant,mode,categorie,reference_id) VALUES (?,?,?,?,?,?,?,?,?)',
-          [uuidv4(),req.user.boutiqueId,date,'Remboursement — '+line.d,'out',montant,'Espèces','Retour',id]);
-      state.mouvements.unshift({id:'MV'+uuidv4().slice(0,8),date,lib:'Remboursement retour '+line.d,type:'out',montant,mode:'Espèces',referenceId:id});
+          [uuidv4(),req.user.boutiqueId,date,'Remboursement — '+line.d,'out',montant,refundMode,'Retour',id]);
+      state.mouvements.unshift({id:'MV'+uuidv4().slice(0,8),date,lib:'Remboursement retour '+line.d,type:'out',montant,mode:refundMode,referenceId:id,user:req.user.nom});
     }
     if(statut==='Remboursé'||statut==='Échangé'){
       const product=(state.produits||[]).find(p=>p.id===line.productId)||(state.produits||[]).find(p=>p.nom===line.d);

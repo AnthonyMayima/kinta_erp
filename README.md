@@ -146,3 +146,86 @@ Les nouvelles boutiques et les nouveaux utilisateurs exigent un mot de passe d'a
 8 caractères. Les comptes déjà créés continuent de fonctionner. Si deux appareils modifient
 simultanément les mêmes données, Kinta bloque la sauvegarde la plus ancienne et demande
 d'actualiser au lieu d'écraser silencieusement les changements récents.
+
+Le backend conserve une copie quotidienne de chaque fichier SQLite dans
+`kinta-backend/database/backups/` avant son remplacement. Ces copies incluent les
+sessions de caisse et les comptes utilisateurs. L'export JSON depuis l'interface
+reste un export partiel des données métier.
+
+Le déploiement Render gratuit de ce projet est dédié à la démonstration. Sa
+configuration actuelle ne fournit pas de stockage persistant. Pour une boutique réelle,
+prévoir un volume persistant et des sauvegardes indépendantes du serveur.
+
+## Mobile Money
+
+Dans **Trésorerie**, MTN et Airtel ont chacun leur compte et leur historique.
+Les anciennes transactions sans opérateur identifié restent dans le compte
+« Mobile Money à reclasser ». La caisse permet de choisir MTN ou Airtel.
+
+### Tester sans argent réel
+
+1. Lancer `demarrer-nouvelle-boutique.bat` et ouvrir `http://localhost:3001`.
+2. Se connecter comme gérant. Dans Trésorerie ou Paramètres, ouvrir la connexion MTN ou Airtel.
+3. Saisir un numéro fictif au format `+242061234567` et un solde initial.
+4. Simuler une réception, un envoi, un dépôt, un retrait ou des frais.
+5. Pour confirmer une vente déjà saisie, choisir le mouvement correspondant
+   dans « Rapprochement ». La transaction externe est associée à la vente
+   existante sans créer une seconde entrée de trésorerie.
+
+Les dépôts et retraits peuvent avoir une contrepartie Caisse ou Banque pour
+enregistrer un transfert interne. Une référence unique empêche les doublons.
+Le solde opérateur et le solde comptable sont affichés séparément avec leur écart.
+Le simulateur est réservé aux instances configurées avec
+`ALLOW_MOBILE_MONEY_SIMULATION=true` (port 3001 par défaut).
+
+### Activer les comptes API
+
+Les connecteurs de lecture du solde sont préparés dans
+`kinta-backend/src/mobile-money/providers.js`. Les secrets sont fournis par le
+serveur, via la variable d'environnement `KINTA_MOBILE_MONEY_ACCOUNTS`, un objet
+JSON dont les clés sont les identifiants des boutiques :
+
+```json
+{
+  "identifiant-de-boutique": {
+    "mtn": {
+      "phone": "+242061234567",
+      "apiUser": "...",
+      "apiKey": "...",
+      "subscriptionKey": "...",
+      "targetEnvironment": "valeur-fournie-par-MTN",
+      "product": "collection"
+    },
+    "airtel": {
+      "phone": "+242051234567",
+      "clientId": "...",
+      "clientSecret": "..."
+    }
+  }
+}
+```
+
+L'identifiant de boutique est disponible via `/api/auth/me` après connexion.
+MTN utilise le compte du produit Collection (ou Disbursement si configuré).
+Le connecteur Airtel utilise le point de lecture de solde standard avec
+`CG` et `XAF`. Les routes et réponses Airtel doivent être confirmées avec
+la documentation du compte Congo approuvé avant activation.
+
+Les comptes API sont consultés à la demande et toutes les minutes lorsque
+le gérant consulte la trésorerie ou les paramètres. Les mouvements réels
+effectués hors Kinta nécessitent un accès partenaire à l'historique ou aux
+notifications de transaction, actuellement à confirmer auprès des opérateurs.
+Le changement de solde seul ne crée pas d'écritures comptables fictives.
+
+Portails : [MTN MoMo Developer](https://developer-af.momo.africa/),
+[Airtel Congo Developer](https://developers.airtel.cg/home).
+Contact MTN Congo pour les intégrations : `momoapi.cg@mtn.com`.
+
+Demande à adresser aux opérateurs :
+« Kinta est un logiciel de gestion commerciale pour les boutiques du Congo-Brazzaville.
+Nous souhaitons accéder, avec l'accord des gérants, au solde et à l'historique
+de leurs portefeuilles professionnels en FCFA, y compris aux opérations
+effectuées directement par USSD, application mobile ou agent (réceptions,
+envois, dépôts, retraits et frais). Quel produit API ou partenariat permet
+la consultation de ces données et les notifications de transactions
+externes ? Merci de préciser les conditions d'accès et d'authentification. »

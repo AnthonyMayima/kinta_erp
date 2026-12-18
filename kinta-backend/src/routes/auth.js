@@ -62,11 +62,11 @@ router.post('/login', async (req, res) => {
       user = get('SELECT u.*, b.nom as boutique_nom FROM utilisateurs u JOIN boutiques b ON u.boutique_id=b.id WHERE u.login=? AND u.actif=1', [login]);
     }
     if (!user) return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });
+    const ok = await bcrypt.compare(password, user.password_hash);
+    if (!ok) return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });
     const subscription=get('SELECT * FROM abonnements WHERE boutique_id=?',[user.boutique_id]);
     if(subscription?.statut==='suspendu')return res.status(403).json({error:'Commerce suspendu. Contactez Kinta.'});
     if(subscription&&new Date(subscription.fin)<new Date())return res.status(402).json({error:'Abonnement expiré. Renouvelez votre formule Kinta.'});
-    const ok = await bcrypt.compare(password, user.password_hash);
-    if (!ok) return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });
     const token = generateToken({ userId: user.id, boutiqueId: user.boutique_id, role: user.role });
     res.json({ success: true, token, user: { id: user.id, login: user.login, role: user.role, nom: user.nom||user.login, boutiqueId: user.boutique_id, boutiqueNom: user.boutique_nom }, abonnement:subscription });
   } catch(e) { console.error(e); res.status(500).json({ error: 'Erreur serveur' }); }
